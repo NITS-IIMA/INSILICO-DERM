@@ -1,0 +1,27 @@
+ingredient,marker,cell_line,assay,concentration_uM,replicate,value,control_value,unit
+Retinol,TNF_ALPHA,HaCaT,ELISA,10,1,412.5,980.0,pg/mL
+Retinol,TNF_ALPHA,HaCaT,ELISA,10,2,438.1,980.0,pg/mL
+Retinol,IL6,HaCaT,ELISA,10,1,266.0,710.0,pg/mL
+Quercetin,TNF_ALPHA,HaCaT,ELISA,25,1,268.0,980.0,pg/mL
+Quercetin,TNF_ALPHA,HaCaT,ELISA,25,2,281.4,980.0,pg/mL
+Quercetin,IL6,HaCaT,ELISA,25,1,188.0,710.0,pg/mL
+Quercetin,IL1B,HaCaT,ELISA,25,1,96.0,310.0,pg/mL
+Quercetin,ROS,HaCaT,DCFDA,25,1,5120,12400,RFU
+Dexamethasone,TNF_ALPHA,HaCaT,ELISA,1,1,151.0,980.0,pg/mL
+Dexamethasone,IL6,HaCaT,ELISA,1,1,122.0,710.0,pg/mL
+Dexamethasone,IL1B,HaCaT,ELISA,1,1,61.0,310.0,pg/mL
+Niacinamide,TNF_ALPHA,HaCaT,ELISA,50,1,690.0,980.0,pg/mL
+Niacinamide,IL6,HaCaT,ELISA,50,1,520.0,710.0,pg/mL
+Niacinamide,ROS,HaCaT,DCFDA,50,1,9100,12400,RFU
+Ferulic acid,ROS,HaCaT,DCFDA,25,1,6300,12400,RFU
+Ferulic acid,TNF_ALPHA,HaCaT,ELISA,25,1,520.0,980.0,pg/mL
+Tocopherol,ROS,HaCaT,DCFDA,25,1,7050,12400,RFU
+Epigallocatechin gallate,ROS,HaCaT,DCFDA,25,1,4480,12400,RFU
+Epigallocatechin gallate,MMP1,HDF,ELISA,25,1,310.0,1120.0,pg/mL
+Epigallocatechin gallate,TNF_ALPHA,HaCaT,ELISA,25,1,245.0,980.0,pg/mL
+3-O-ethyl ascorbic acid,ROS,HaCaT,DCFDA,50,1,6890,12400,RFU
+Glycerin,TNF_ALPHA,HaCaT,ELISA,100,1,965.0,980.0,pg/mL
+Glycerin,ROS,HaCaT,DCFDA,100,1,12100,12400,RFU
+All-trans retinoic acid,MMP1,HDF,ELISA,1,1,402.0,1120.0,pg/mL
+Retinol,MMP1,HDF,ELISA,10,1,610.0,1120.0,pg/mL
+Quercetin,MMP1,HDF,ELISA,25,1,520.0,1120.0,pg/mL

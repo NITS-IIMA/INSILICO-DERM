@@ -1,0 +1,228 @@
+# Cosmetic safety & hazard alert knowledge base.
+# Every entry is an R&D screening proxy. Nothing here is a regulatory determination.
+# Mechanistic domains follow the skin-sensitisation AOP (OECD) and phototoxicity triage
+# concepts (ICH S10 / OECD TG 432). Irritation rules are read-across inspired
+# (OECD TG 404 / 439 / 431) physicochemical and structural surrogates.
+meta:
+  version: "0.1.0"
+  provenance_tag: IN_SILICO_ALERT
+
+# ---------------------------------------------------------------------------
+# 1. Skin irritation / corrosion screening
+# ---------------------------------------------------------------------------
+irritation:
+  structural_alerts:
+    - id: IRR_STRONG_ACID
+      smarts: "[CX3](=O)[OX2H1,OX1-]"          # matches the acid and its conjugate base
+      requires: carboxylic_acid_pka_guard      # only fires with the pKa <= 2 guard below
+      tier: MODERATE_IRRITATION_ALERT
+      mechanism: "Strongly acidic carboxylic acid; corrosive potential at use concentration."
+    - id: IRR_SULFONIC_ACID
+      smarts: "[SX4](=O)(=O)[OX2H1,OX1-]"
+      tier: HIGH_CORROSION_ALERT
+      mechanism: "Strong sulfonic acid - pH extremes drive corrosion (TG 431 concept)."
+    - id: IRR_ACID_HALIDE
+      smarts: "[CX3](=O)[F,Cl,Br,I]"
+      tier: HIGH_CORROSION_ALERT
+      mechanism: "Acyl halide hydrolyses to strong acid; corrosive and protein-reactive."
+    - id: IRR_ANHYDRIDE
+      smarts: "[CX3](=O)[OX2][CX3]=O"
+      tier: HIGH_CORROSION_ALERT
+      mechanism: "Carboxylic anhydride - hydrolysis to acid plus acylation of skin protein."
+    - id: IRR_STRONG_BASE_AMINE
+      smarts: "[NX3;H2,H1;!$(NC=[O,S,N]);!$(Nc)]"
+      tier: MODERATE_IRRITATION_ALERT
+      mechanism: "Aliphatic primary/secondary amine - alkaline irritation potential."
+    - id: IRR_QUAT_AMMONIUM
+      smarts: "[NX4+][CX4][CX4][CX4][CX4][CX4][CX4]"
+      tier: MODERATE_IRRITATION_ALERT
+      mechanism: "Cationic surfactant motif - membrane disruption of corneocytes."
+    - id: IRR_ANIONIC_SURFACTANT
+      smarts: "[CX4H2][CX4H2][CX4H2][CX4H2][CX4H2][CX4H2][CX4H2][CX4H2][OX2][SX4](=O)(=O)[OX2H,OX1-]"
+      tier: HIGH_CORROSION_ALERT
+      mechanism: "Alkyl sulfate surfactant (SLS-like) - reference skin irritant chemotype."
+    - id: IRR_PEROXIDE
+      smarts: "[OX2][OX2]"
+      tier: HIGH_CORROSION_ALERT
+      mechanism: "Peroxide / peracid - oxidative damage to stratum corneum."
+    - id: IRR_PHENOL
+      smarts: "[OX2H][c]"
+      requires: simple_phenol_guard
+      tier: MODERATE_IRRITATION_ALERT
+      mechanism: "Simple free phenol (phenol/cresol/resorcinol type) - keratolytic and protein-denaturing."
+    - id: IRR_ALDEHYDE_VOLATILE
+      smarts: "[CX3H1](=O)[#6]"
+      tier: MODERATE_IRRITATION_ALERT
+      mechanism: "Reactive aldehyde - mucous-membrane and skin irritation."
+  physicochemical_rules:
+    simple_phenol_guard:
+      description: >
+        The phenol alert only escalates for small, single-ring phenols. Polyphenols and
+        flavonoids (quercetin, EGCG, hesperetin), chromanols (tocopherol) and phenolic acids
+        are the backbone of cosmetic antioxidant actives and are not keratolytic irritants at
+        use concentrations; their reactive liabilities are captured by the pre/pro-hapten
+        screen instead.
+      max_aromatic_rings: 1
+      mw_max: 250.0
+    carboxylic_acid_pka_guard:
+      description: >
+        The carboxylic acid alert only escalates when the acid is electron-withdrawing-activated
+        to a predicted pKa <= 2 - an alpha-halogenated, alpha-sulfonyl or alpha-cyano acid.
+        Ordinary carboxylic acids (fatty acids, ferulic acid, lactic acid, amino acids) are not
+        corrosive at cosmetic use levels and must not be flagged.
+      activating_smarts:
+        - "[CX3](=O)([OX2H1,OX1-])[CX4]([F,Cl,Br,I])"
+        - "[CX3](=O)([OX2H1,OX1-])[CX4]([F,Cl,Br,I])([F,Cl,Br,I])"
+        - "[CX3](=O)([OX2H1,OX1-])[SX4](=O)(=O)"
+        - "[CX3](=O)([OX2H1,OX1-])[CX2]#N"
+        - "[CX3](=O)([OX2H1,OX1-])[CX3]=O"
+    membrane_disruption_surrogate:
+      description: "High lipophilicity combined with low molecular weight and an ionisable head group."
+      clogp_min: 3.5
+      mw_max: 350.0
+      tier: MODERATE_IRRITATION_ALERT
+    high_lipophilicity:
+      description: >
+        Informational only. Very high logP drives stratum corneum accumulation and slow release,
+        which is retention rather than irritation (tocopherol, squalane, plant oils), so the tier
+        is LOW_CONCERN and the note is recorded without escalating the ingredient.
+      clogp_min: 6.0
+      tier: LOW_CONCERN
+    volatility_flag:
+      description: "Applied only when a boiling point (degC) is supplied in ligand metadata."
+      boiling_point_max_c: 150.0
+      tier: MODERATE_IRRITATION_ALERT
+    low_mw_penetrant:
+      description: >
+        Informational only. MW below 100 Da penetrates readily, but small size on its own is
+        not an irritation driver (glycerin, urea, water): the tier is deliberately
+        LOW_CONCERN so the note is recorded without escalating the ingredient.
+      mw_max: 100.0
+      tier: LOW_CONCERN
+
+# ---------------------------------------------------------------------------
+# 2. Skin sensitisation - AOP key event proxies
+#    KE1 / MIE: covalent protein binding (DPRA, OECD TG 442C read-across)
+# ---------------------------------------------------------------------------
+sensitisation:
+  dpra_domains:
+    michael_acceptor:
+      description: "Michael acceptors - conjugate addition to cysteine thiol."
+      alerts:
+        # The alkene carbons are required to be free of O/N substituents: a push-pull
+        # enol or enol ether (ascorbates, vinylogous acids, enamines) is deactivated towards
+        # conjugate addition and is not a reactive Michael acceptor.
+        - { id: MA_ENONE,          smarts: "[CX3;!$([CX3][O,N])]=[CX3;!$([CX3][O,N])][CX3;!$([CX3][O,N])]=[OX1]", mechanism: "alpha,beta-unsaturated ketone/aldehyde (enone)" }
+        - { id: MA_ACRYLATE,       smarts: "[CX3;!$([CX3][O,N])]=[CX3;!$([CX3][O,N])]C(=O)[OX2][#6]", mechanism: "acrylate / methacrylate ester" }
+        - { id: MA_ACRYLAMIDE,     smarts: "C=CC(=O)[NX3]",                      mechanism: "acrylamide" }
+        - { id: MA_QUINONE,        smarts: "O=C1C=CC(=O)C=C1",                   mechanism: "para-quinone" }
+        - { id: MA_ORTHO_QUINONE,  smarts: "O=C1C(=O)C=CC=C1",                   mechanism: "ortho-quinone" }
+        - { id: MA_VINYL_SULFONE,  smarts: "C=C[SX4](=O)(=O)",                   mechanism: "vinyl sulfone" }
+        - { id: MA_NITROALKENE,    smarts: "C=C[$([NX3](=O)=O),$([NX3+](=O)[O-])]",                     mechanism: "nitroalkene" }
+        - { id: MA_UNSAT_LACTONE,  smarts: "O=C1OC=CC1",                         mechanism: "alpha,beta-unsaturated lactone (sesquiterpene lactone chemotype)" }
+        - { id: MA_UNSAT_NITRILE,  smarts: "C=CC#N",                             mechanism: "alpha,beta-unsaturated nitrile" }
+    sn2_snar_electrophile:
+      description: "SN2 and SNAr electrophiles - direct alkylation / arylation of nucleophilic side chains."
+      alerts:
+        - { id: SN2_EPOXIDE,       smarts: "C1OC1",                              mechanism: "epoxide / oxirane" }
+        - { id: SN2_AZIRIDINE,     smarts: "C1NC1",                              mechanism: "aziridine" }
+        - { id: SN2_ALKYL_HALIDE,  smarts: "[CX4;H2,H1][Cl,Br,I]",               mechanism: "primary/secondary alkyl halide" }
+        - { id: SN2_BENZYL_HALIDE, smarts: "[cX3][CX4;H2][Cl,Br,I]",             mechanism: "benzylic halide (highly reactive)" }
+        - { id: SN2_SULFONATE_EST, smarts: "[SX4](=O)(=O)[OX2][CX4]",            mechanism: "sulfonate ester (mesylate/tosylate)" }
+        - { id: SNAR_ORTHO_NITRO,  smarts: "[Cl,F,Br]c1c([$([NX3](=O)=O),$([NX3+](=O)[O-])])cccc1", mechanism: "ortho-nitro activated aryl halide (SNAr)" }
+        - { id: SNAR_PARA_NITRO,   smarts: "[Cl,F,Br]c1ccc([$([NX3](=O)=O),$([NX3+](=O)[O-])])cc1", mechanism: "para-nitro activated aryl halide (SNAr)" }
+        - { id: SNAR_DINITRO_HAL,  smarts: "[Cl,F]c1c([$([NX3](=O)=O),$([NX3+](=O)[O-])])cc([$([NX3](=O)=O),$([NX3+](=O)[O-])])cc1", mechanism: "2,4-dinitrohalobenzene (DNCB-type extreme sensitiser)" }
+        - { id: SNAR_CYANURIC,     smarts: "[Cl,F]c1nc([Cl,F,NX3])nc([Cl,F,NX3])n1", mechanism: "activated triazinyl halide (reactive-dye chemotype)" }
+        - { id: SN2_ISOTHIAZOLONE, smarts: "[#8]=[#6]~1~[#7]~[#16]~[#6]~[#6]~1",   mechanism: "isothiazolinone (MIT/MCI/BIT preservative chemotype)" }
+    schiff_base_former:
+      description: "Carbonyls that condense with lysine epsilon-amino groups."
+      alerts:
+        - { id: SB_ALDEHYDE,       smarts: "[CX3H1](=O)[#6]",                    mechanism: "reactive aldehyde" }
+        - { id: SB_FORMALDEHYDE,   smarts: "[CX3H2]=O",                          mechanism: "formaldehyde / releaser fragment" }
+        - { id: SB_12_DIKETONE,    smarts: "[CX3](=O)[CX3]=O",                   mechanism: "1,2-diketone" }
+        - { id: SB_ALPHA_KETOEST,  smarts: "[CX3](=O)[CX3](=O)[OX2][#6]",        mechanism: "alpha-keto ester" }
+        - { id: SB_GLYOXAL,        smarts: "[CX3H1](=O)[CX3H1]=O",               mechanism: "glyoxal-type dialdehyde" }
+    acyl_transfer:
+      description: "Acylating agents - transfer of an acyl group to protein nucleophiles."
+      alerts:
+        - { id: AT_ACID_HALIDE,    smarts: "[CX3](=O)[F,Cl,Br,I]",               mechanism: "acid halide" }
+        - { id: AT_ANHYDRIDE,      smarts: "[CX3](=O)[OX2][CX3]=O",              mechanism: "carboxylic anhydride" }
+        - { id: AT_ISOCYANATE,     smarts: "[NX2]=[CX2]=[OX1]",                  mechanism: "isocyanate" }
+        - { id: AT_ISOTHIOCYANATE, smarts: "[NX2]=[CX2]=[SX1]",                  mechanism: "isothiocyanate (mustard-oil chemotype)" }
+        - { id: AT_ACTIVATED_EST,  smarts: "[CX3](=O)[OX2]c1ccc([$([NX3](=O)=O),$([NX3+](=O)[O-])])cc1", mechanism: "activated aryl ester" }
+        - { id: AT_NHS_ESTER,      smarts: "[CX3](=O)ON1C(=O)CCC1=O",            mechanism: "N-hydroxysuccinimide ester" }
+        - { id: AT_LACTONE_STRAIN, smarts: "O=C1OCC1",                            mechanism: "beta-lactone (strained acylating ring)" }
+  pre_pro_hapten_alerts:
+    description: "Pre-haptens (air/abiotic oxidation) and pro-haptens (cutaneous enzymatic activation)."
+    alerts:
+      - { id: PRO_CATECHOL,      smarts: "[OX2H]c1ccccc1[OX2H]",               mechanism: "catechol -> ortho-quinone (pro/pre-hapten)" }
+      - { id: PRO_HYDROQUINONE,  smarts: "[OX2H]c1ccc([OX2H])cc1",             mechanism: "hydroquinone -> para-quinone" }
+      - { id: PRO_AMINOPHENOL,   smarts: "[NX3;H2,H1]c1ccc([OX2H])cc1",        mechanism: "aminophenol -> quinone-imine (hair-dye chemotype)" }
+      - { id: PRO_PPD,           smarts: "[NX3;H2]c1ccc([NX3;H2])cc1",         mechanism: "para-phenylenediamine -> Bandrowski base" }
+      - { id: PRE_ALLYLIC,       smarts: "[CX3]=[CX3][CX4;H2][CX4,c]",         mechanism: "allylic position -> autoxidation hydroperoxide (e.g. linalool, limonene)" }
+      - { id: PRE_TERPENE_ALCOH, smarts: "[CX4]([#6])([#6])([#6])[OX2H]",         mechanism: "tertiary carbinol (linalool-type) - air oxidation to sensitising hydroperoxides" }
+      - { id: PRO_ANILINE,       smarts: "[NX3;H2]c1ccccc1",                   mechanism: "primary aromatic amine -> N-oxidation to nitroso/quinone-imine" }
+      - { id: PRE_FURAN,         smarts: "c1ccoc1",                             mechanism: "furan ring - oxidative ring opening to reactive enedial" }
+  llna_potency_proxy:
+    description: >
+      EC3 potency banding. Domain weight (mechanistic reactivity) is combined with cLogP
+      (skin bioavailability) and an electrophilicity proxy. Thresholds are calibrated to
+      reproduce the usual coarse LLNA bands, not individual EC3 values.
+    domain_weights:
+      acyl_transfer: 1.00
+      sn2_snar_electrophile: 0.95
+      michael_acceptor: 0.85
+      schiff_base_former: 0.60
+      pre_pro_hapten: 0.45
+    bands:
+      - { max_score: 0.25, label: "Non-Sensitizer (Predicted)" }
+      - { max_score: 0.92, label: "Weak-Moderate (EC3 proxy ~1-100%)" }
+      - { max_score: 10.0, label: "Strong-Extreme (EC3 proxy <1%)" }
+    clogp_optimum: 3.0
+    clogp_weight: 0.25
+    electrophilicity_weight: 0.20
+
+# ---------------------------------------------------------------------------
+# 3. Phototoxicity / photo-irritation
+# ---------------------------------------------------------------------------
+phototoxicity:
+  chromophore_alerts:
+    - { id: PHOTO_PSORALEN,     smarts: "O=c1ccc2cc3occc3cc2o1",              mechanism: "furocoumarin / psoralen - classic photosensitiser" }
+    - { id: PHOTO_COUMARIN,     smarts: "O=c1ccc2ccccc2o1",                   mechanism: "coumarin core - UVA absorption" }
+    - { id: PHOTO_BENZOPHENONE, smarts: "c1ccccc1C(=O)c1ccccc1",              mechanism: "benzophenone - n->pi* triplet photosensitiser" }
+    - { id: PHOTO_ANTHRAQUINONE,smarts: "O=C1c2ccccc2C(=O)c2ccccc21",         mechanism: "anthraquinone - ROS generation under UVA" }
+    - { id: PHOTO_TETRACYCLINE, smarts: "OC1=C(C(=O)N)C(=O)C2(O)C(=O)C3=C(O)c4c(O)cccc4C(C)C3CC2C1", mechanism: "tetracycline scaffold - known phototoxicant" }
+    - { id: PHOTO_FLUOROQUINOL, smarts: "O=C(O)c1cn(c2ccccc2)c2cc(F)ccc2c1=O", mechanism: "fluoroquinolone - halogenated photoreactive heteroaromatic" }
+    - { id: PHOTO_NITROAROMATIC,smarts: "[$([NX3](=O)=O),$([NX3+](=O)[O-])]",                         mechanism: "nitro group - photoreduction to reactive nitroso/radicals", requires_aromatic_attachment: true }
+    - { id: PHOTO_HALO_AROMATIC,smarts: "[Cl,Br,I][c]",                        mechanism: "halogenated aromatic - homolytic C-X photocleavage" }
+    - { id: PHOTO_AZO,          smarts: "[c][NX2]=[NX2][c]",                   mechanism: "aromatic azo dye - photoisomerisation / radical formation" }
+    - { id: PHOTO_POLYENE,      smarts: "C=CC=CC=C",                           mechanism: "extended polyene conjugation (retinoid/carotenoid chemotype)" }
+    - { id: PHOTO_STILBENE,     smarts: "c1ccccc1C=Cc1ccccc1",                 mechanism: "stilbene - strong UVA chromophore" }
+    - { id: PHOTO_ARYL_ENONE,   smarts: "[c][CX3]=[CX3][CX3](=O)[#6]",         mechanism: "aryl enone / chalcone / curcuminoid - cross-conjugated UVA-visible chromophore" }
+    - { id: PHOTO_PHENOTHIAZINE,smarts: "c1ccc2Sc3ccccc3Nc2c1",                mechanism: "phenothiazine - classic photosensitiser" }
+    - { id: PHOTO_PORPHYRIN,    smarts: "c1cc2cc3ccc(cc4ccc(cc5ccc(cc1n2)[nH]5)n4)[nH]3", mechanism: "porphyrin macrocycle - singlet-oxygen sensitiser" }
+  conjugation_rules:
+    min_conjugated_bonds: 14
+    description: >
+      Bonds in the largest conjugated pi system. The rule is a catch-all for chromophores that
+      no named alert covers, so it is set above the absorption edge that matters: OECD TG 432
+      and ICH S10 only care about 290-700 nm. Naphthalene (11 bonds, lambda-max 275 nm) and
+      caffeine (12 bonds, 273 nm) absorb below that window and must NOT fire; stilbene (15),
+      anthracene (16), psoralen (16) and tetracycline (18) must. 14 is the lowest integer that
+      separates them. Chromophores that fall below 14 but do absorb in-window - curcuminoids
+      and chalcones at 12 - are covered by the named PHOTO_ARYL_ENONE alert instead, because
+      conjugation length alone cannot distinguish them from caffeine.
+    tier: MODERATE
+    min_aromatic_rings_fused: 3
+  uv_epsilon:
+    cutoff: 1000.0
+    unit: "L mol^-1 cm^-1"
+    wavelength_window_nm: [290, 700]
+    source: "ICH S10 / OECD TG 432 triage threshold"
+  homo_lumo_gap:
+    description: >
+      Applied ONLY when real semi-empirical/QM frontier energies are available (xtb or
+      psi4 installed and safety.quantum=true). The RDKit Huckel-style proxy gap is far too
+      coarse to drive a hazard flag, so it is never used for this rule.
+    gap_ev_max: 4.3
+    tier: MODERATE

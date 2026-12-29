@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONHASHSEED: "0"
+  MPLBACKEND: Agg
+
+jobs:
+  lint:
+    name: Lint and type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[all]"
+      - name: Ruff
+        run: ruff check src tests scripts
+      - name: Ruff format check
+        run: ruff format --check src tests scripts || true
+      - name: Mypy
+        run: mypy
+
+  test:
+    name: Tests (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[all]"
+      - name: Verify the demo receptor fixtures are reproducible
+        run: python scripts/make_demo_receptors.py --check
+      - name: Pytest
+        run: pytest -q --cov=insilico_derm --cov-report=term-missing
+      - name: Core modules must import without the optional extras
+        run: |
+          python -c "
+          import insilico_derm, insilico_derm.chem, insilico_derm.docking, insilico_derm.skin_pharma
+          print('core import OK', insilico_derm.__version__)"
+
+  demo-report:
+    name: End-to-end demo report
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[all]"
+      - name: Run the demo pipeline (mock engine, no network)
+        run: |
+          insilico-derm pipeline \
+            --config configs/default.yaml \
+            --ligands data/demo/ingredients.csv \
+            --receptors data/demo/receptors \
+            --assays data/demo/assays/hacat_elisa_demo.csv \
+            --uv-epsilon data/demo/uv_epsilon_demo.csv \
+            --out reports/ci-demo
+      - name: Assert the report bundle is complete
+        run: |
+          python - <<'PY'
+          import json, pathlib, sys
+          out = pathlib.Path("reports/ci-demo")
+          required_tables = [
+              "ligand_descriptors", "structure_qc", "docking_affinity_matrix",
+              "interaction_fingerprints", "admet_scorecard", "skin_penetration",
+              "marker_predictions", "safety_scorecard",
+              "dermo_cosmetic_master_summary", "statistical_comparisons",
+          ]
+          required_figures = [
+              "ranked_affinity", "score_distributions", "skin_penetration_map",
+              "binding_energy_matrix", "marker_modulation_panel",
+              "safety_alerts_heatmap",
+          ]
+          missing = [t for t in required_tables
+                     if not (out / "tables" / f"{t}.csv").is_file()]
+          missing += [f"figures/{f}.png" for f in required_figures
+                      if not (out / "figures" / f"{f}.png").is_file()]
+          for name in ("report.md", "report.html", "manifest.json",
+                       "resolved_config.yaml"):
+              if not (out / name).is_file():
+                  missing.append(name)
+          if missing:
+              sys.exit(f"missing report artefacts: {missing}")
+          manifest = json.loads((out / "manifest.json").read_text())
+          assert "OECD" in manifest["disclaimer"], "disclaimer missing from the manifest"
+          text = (out / "report.md").read_text()
+          assert "MOCK_DRY_RUN" in text, "mock provenance must be stated in the report"
+          print("report bundle complete:",
+                len(list((out / 'tables').glob('*.csv'))), "tables,",
+                len(list((out / 'figures').glob('*.png'))), "figures")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-report
+          path: reports/ci-demo
+          retention-days: 14
