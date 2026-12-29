@@ -1,0 +1,10 @@
+ingredient,wavelength_nm,epsilon,method,source
+Bergapten,300,12800,UV-Vis spectrophotometry,demo
+Bergapten,250,24000,UV-Vis spectrophotometry,demo
+All-trans retinoic acid,350,45200,UV-Vis spectrophotometry,demo
+Retinol,325,52300,UV-Vis spectrophotometry,demo
+Quercetin,370,21500,UV-Vis spectrophotometry,demo
+Niacinamide,300,120,UV-Vis spectrophotometry,demo
+Glycerin,300,2,UV-Vis spectrophotometry,demo
+Cinnamaldehyde,290,840,UV-Vis spectrophotometry,demo
+Dexamethasone,300,310,UV-Vis spectrophotometry,demo

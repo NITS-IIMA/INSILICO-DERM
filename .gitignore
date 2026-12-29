@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+build/
+dist/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Run artifacts (regenerate with `insilico-derm pipeline`)
+reports/
+runs/
+outputs/
+
+# Large structural / docking artifacts - track with Git LFS if you must keep them.
+# git lfs track "*.pdb" "*.pdbqt" "*.sdf" "*.mol2" "*.cif" "*.dcd"
+data/receptors/*.pdb
+data/receptors/*.cif
+*.pdbqt
+*.dlg
+!data/demo/**

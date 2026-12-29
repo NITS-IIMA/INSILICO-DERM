@@ -1,0 +1,331 @@
+"""Assemble the deterministic ``reports/`` bundle (Markdown + HTML + tables + figures)."""
+
+from __future__ import annotations
+
+import html
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from insilico_derm import DISCLAIMER, __version__
+from insilico_derm.logging_utils import get_logger
+from insilico_derm.reporting.figures import render_figures
+from insilico_derm.reporting.tables import CAVEATS, to_markdown, write_tables
+
+LOG = get_logger(__name__)
+
+# (table key, heading, caveat key) in report order.
+TABLE_SECTIONS: tuple[tuple[str, str, str | None], ...] = (
+    ("structure_qc", "Dataset and structure QC", None),
+    ("ligand_descriptors", "Physicochemical descriptors and drug-likeness gate", None),
+    ("docking_affinity_matrix", "Docking and rescoring matrix", "in_silico"),
+    ("interaction_fingerprints", "Interaction fingerprints", None),
+    ("redocking_validation", "Redocking validation", None),
+    ("rescore_summary", "AI/ML rescoring: split, leakage and performance", "in_silico"),
+    ("admet_scorecard", "ADME/T and toxicity scorecard", "in_silico"),
+    ("skin_penetration", "Skin-layer penetration parameters", "penetration"),
+    ("skin_targets", "Skin target panel", None),
+    ("marker_predictions", "Predicted marker modulation", "markers"),
+    ("marker_calibration", "Marker calibration against measured assay data", "markers"),
+    ("dermo_cosmetic_master_summary", "Dermo-cosmetic master summary", "markers"),
+    ("safety_scorecard", "Cosmetic safety scorecard", "safety"),
+    ("descriptive_statistics", "Descriptive statistics", "statistics"),
+    ("statistical_comparisons", "Statistical comparisons", "statistics"),
+    ("posthoc_comparisons", "Post-hoc pairwise comparisons", "statistics"),
+    ("correlation_analysis", "Correlation and agreement analysis", "statistics"),
+    ("classification_performance", "Actives/decoys classification performance", "statistics"),
+    ("quantum_descriptors", "Electronic / quantum descriptors", None),
+    ("run_failures", "Failures and skipped records", None),
+)
+
+FIGURE_CAPTIONS: dict[str, str] = {
+    "ranked_affinity": "Ranked best docking score per ingredient, with reference controls highlighted.",
+    "score_distributions": "Docking score distributions per target and chemical class (violin + box + strip).",
+    "docking_vs_rescore": "Physics-based docking score versus ML rescore, with OLS fit and bootstrap 95% band.",
+    "admet_profile": "Per-ingredient ADME/T radar profiles and the toxicity alert heatmap.",
+    "redock_rmsd": "Redocking RMSD against the crystallographic pose, with the 2.0 A criterion.",
+    "interaction_summary": "Interaction-type composition of the best-scored pose per complex.",
+    "skin_penetration_map": "Predicted distribution of the applied dose across skin depth compartments.",
+    "binding_energy_matrix": "Ingredient x target binding-energy matrix annotated with H-bond counts.",
+    "marker_modulation_panel": "Predicted ROS/TNF-alpha/IL-6/IL-1beta/MMP-1 modulation with 95% intervals.",
+    "safety_alerts_heatmap": "Cosmetic safety alerts per ingredient and hazard endpoint, with mechanistic labels.",
+}
+
+
+@dataclass(slots=True)
+class ReportBundle:
+    """Paths and metadata of a written report bundle."""
+
+    out_dir: Path
+    markdown: Path | None = None
+    html: Path | None = None
+    tables: dict[str, list[Path]] = field(default_factory=dict)
+    figures: dict[str, Path] = field(default_factory=dict)
+    manifest: Path | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "out_dir": str(self.out_dir),
+            "markdown": str(self.markdown) if self.markdown else None,
+            "html": str(self.html) if self.html else None,
+            "n_tables": len(self.tables),
+            "n_figures": len(self.figures),
+            "figures": {k: str(v) for k, v in self.figures.items()},
+        }
+
+
+def _provenance_legend(tables: Mapping[str, pd.DataFrame]) -> list[str]:
+    seen: set[str] = set()
+    for frame in tables.values():
+        if isinstance(frame, pd.DataFrame) and "provenance" in frame.columns:
+            seen.update(str(v) for v in frame["provenance"].dropna().unique())
+    legend = {
+        "DOCKED": "produced by a physics-based docking engine",
+        "MOCK_DRY_RUN": "produced by the deterministic mock engine - NOT a docking prediction",
+        "PREDICTED_MODEL": "model output (Hill surrogate / penetration rules), not a measurement",
+        "PREDICTED_RULE_BASED": "rule-based ADME/T estimate from descriptors",
+        "PREDICTED_PROXY": "coarse proxy descriptor (no quantum calculation performed)",
+        "SEMIEMPIRICAL_XTB": "GFN2-xTB semi-empirical calculation",
+        "IN_SILICO_ALERT": "structural/physicochemical safety alert - screening proxy only",
+        "MEASURED_IN_VITRO": "measured experimental assay value",
+        "CALIBRATED_ON_MEASURED_DATA": "model fitted and validated against measured data",
+    }
+    return [f"- `{tag}` - {legend.get(tag, 'see module documentation')}" for tag in sorted(seen)]
+
+
+def _markdown_document(
+    tables: Mapping[str, pd.DataFrame],
+    figures: Mapping[str, Path],
+    meta: Mapping[str, Any],
+    *,
+    config_yaml: str | None,
+    max_rows: int,
+) -> str:
+    lines: list[str] = []
+    lines.append(f"# insilico-derm report: {meta.get('run_name', 'run')}\n")
+    lines.append(
+        f"*Generated {meta.get('generated_at')} by insilico-derm v{__version__} "
+        f"(seed {meta.get('seed')}, docking engine `{meta.get('engine')}`).*\n"
+    )
+    lines.append("> [!WARNING]")
+    for line in DISCLAIMER.split(". "):
+        if line.strip():
+            lines.append(f"> {line.strip().rstrip('.')}.")
+    lines.append("")
+
+    lines.append("## Run summary\n")
+    summary_rows = [
+        ("Run name", meta.get("run_name")),
+        ("Generated", meta.get("generated_at")),
+        ("insilico-derm version", __version__),
+        ("Random seed", meta.get("seed")),
+        ("Docking engine", f"{meta.get('engine')} ({meta.get('engine_version', 'n/a')})"),
+        ("Ingredients", meta.get("n_ligands")),
+        ("Targets", meta.get("n_targets")),
+        ("Docking results", meta.get("n_results")),
+        ("Failures", meta.get("n_failures")),
+        ("Marker engine mode", meta.get("marker_mode")),
+    ]
+    lines.append("| Field | Value |")
+    lines.append("| --- | --- |")
+    for key, value in summary_rows:
+        lines.append(f"| {key} | {value if value is not None else 'n/a'} |")
+    lines.append("")
+
+    if meta.get("engine") == "mock":
+        lines.append(
+            "> [!CAUTION]\n"
+            "> This run used the **mock** docking engine. Scores come from a descriptor-based "
+            "surrogate and carry no physical meaning. Re-run with `docking.engine: vina` "
+            "(or `smina`/`gnina`) before interpreting any affinity.\n"
+        )
+
+    legend = _provenance_legend(tables)
+    if legend:
+        lines.append("## Provenance legend\n")
+        lines.extend(legend)
+        lines.append("")
+
+    if figures:
+        lines.append("## Figures\n")
+        for name, path in figures.items():
+            caption = FIGURE_CAPTIONS.get(name, name.replace("_", " "))
+            lines.append(f"### {name.replace('_', ' ').title()}\n")
+            lines.append(f"![{caption}](figures/{path.name})\n")
+            lines.append(f"*{caption}*\n")
+
+    lines.append("## Tables\n")
+    for key, heading, caveat in TABLE_SECTIONS:
+        frame = tables.get(key)
+        if not isinstance(frame, pd.DataFrame) or frame.empty:
+            continue
+        lines.append(f"### {heading}\n")
+        lines.append(f"`tables/{key}.csv` - {len(frame)} row(s), {len(frame.columns)} column(s)\n")
+        lines.append(to_markdown(frame, max_rows=max_rows))
+        if caveat and caveat in CAVEATS:
+            lines.append(f"> {CAVEATS[caveat]}\n")
+
+    lines.append("## Caveats and required confirmatory testing\n")
+    for key, text in CAVEATS.items():
+        lines.append(f"- **{key}**: {text}")
+    lines.append("")
+
+    if config_yaml:
+        lines.append("## Resolved configuration\n")
+        lines.append("```yaml")
+        lines.append(config_yaml.rstrip())
+        lines.append("```\n")
+    return "\n".join(lines)
+
+
+_HTML_STYLE = """
+:root { color-scheme: light dark; }
+body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+       margin: 0 auto; max-width: 1180px; padding: 2rem 1.25rem 4rem; line-height: 1.55;
+       color: #1b2330; background: #fff; }
+h1 { border-bottom: 3px solid #2c6fa6; padding-bottom: .4rem; }
+h2 { margin-top: 2.4rem; border-bottom: 1px solid #d8dee6; padding-bottom: .25rem; }
+h3 { margin-top: 1.6rem; color: #2c6fa6; }
+table { border-collapse: collapse; width: 100%; font-size: .78rem; margin: .6rem 0 1.2rem;
+        display: block; overflow-x: auto; }
+th, td { border: 1px solid #d8dee6; padding: .3rem .45rem; text-align: left;
+         white-space: nowrap; }
+th { background: #eef3f8; position: sticky; top: 0; }
+tr:nth-child(even) td { background: #fafbfc; }
+code { background: #f1f4f8; padding: .1rem .3rem; border-radius: 3px; font-size: .85em; }
+pre { background: #f1f4f8; padding: .8rem; overflow-x: auto; border-radius: 5px; }
+img { max-width: 100%; height: auto; border: 1px solid #e3e8ee; border-radius: 5px;
+      padding: .3rem; background: #fff; }
+.warning { background: #fff4e5; border-left: 5px solid #e8a33d; padding: .8rem 1rem;
+           margin: 1rem 0; border-radius: 0 5px 5px 0; }
+.caution { background: #fdecea; border-left: 5px solid #c0392b; padding: .8rem 1rem;
+           margin: 1rem 0; border-radius: 0 5px 5px 0; }
+.caption { font-style: italic; color: #556; font-size: .85rem; }
+@media print { body { max-width: none; } table { font-size: .62rem; } }
+"""
+
+
+def _html_document(
+    tables: Mapping[str, pd.DataFrame],
+    figures: Mapping[str, Path],
+    meta: Mapping[str, Any],
+    *,
+    config_yaml: str | None,
+    max_rows: int,
+) -> str:
+    parts: list[str] = [
+        "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width, initial-scale=1'>",
+        f"<title>insilico-derm report: {html.escape(str(meta.get('run_name', 'run')))}</title>",
+        f"<style>{_HTML_STYLE}</style></head><body>",
+        f"<h1>insilico-derm report: {html.escape(str(meta.get('run_name', 'run')))}</h1>",
+        f"<p class='caption'>Generated {html.escape(str(meta.get('generated_at')))} by "
+        f"insilico-derm v{__version__}, seed {meta.get('seed')}, engine "
+        f"<code>{html.escape(str(meta.get('engine')))}</code>.</p>",
+        f"<div class='warning'><strong>Disclaimer.</strong> {html.escape(DISCLAIMER)}</div>",
+    ]
+    if meta.get("engine") == "mock":
+        parts.append(
+            "<div class='caution'><strong>Mock engine.</strong> Scores come from a "
+            "descriptor-based surrogate and carry no physical meaning.</div>"
+        )
+    if figures:
+        parts.append("<h2>Figures</h2>")
+        for name, path in figures.items():
+            caption = FIGURE_CAPTIONS.get(name, name.replace("_", " "))
+            parts.append(f"<h3>{html.escape(name.replace('_', ' ').title())}</h3>")
+            parts.append(f"<img src='figures/{html.escape(path.name)}' alt='{html.escape(caption)}'>")
+            parts.append(f"<p class='caption'>{html.escape(caption)}</p>")
+
+    parts.append("<h2>Tables</h2>")
+    for key, heading, caveat in TABLE_SECTIONS:
+        frame = tables.get(key)
+        if not isinstance(frame, pd.DataFrame) or frame.empty:
+            continue
+        parts.append(f"<h3>{html.escape(heading)}</h3>")
+        parts.append(
+            f"<p class='caption'><code>tables/{key}.csv</code> &mdash; {len(frame)} rows</p>"
+        )
+        parts.append(frame.head(max_rows).to_html(index=False, escape=True, na_rep=""))
+        if caveat and caveat in CAVEATS:
+            parts.append(
+                f"<div class='warning'>{html.escape(CAVEATS[caveat])}</div>"
+            )
+    parts.append("<h2>Caveats and required confirmatory testing</h2><ul>")
+    for key, text in CAVEATS.items():
+        parts.append(f"<li><strong>{html.escape(key)}</strong>: {html.escape(text)}</li>")
+    parts.append("</ul>")
+    if config_yaml:
+        parts.append("<h2>Resolved configuration</h2>")
+        parts.append(f"<pre>{html.escape(config_yaml)}</pre>")
+    parts.append("</body></html>")
+    return "\n".join(parts)
+
+
+def write_report(
+    tables: Mapping[str, pd.DataFrame],
+    out_dir: str | Path,
+    *,
+    meta: Mapping[str, Any] | None = None,
+    formats: Sequence[str] = ("markdown", "html", "csv", "json"),
+    figures: bool = True,
+    figure_format: str = "png",
+    dpi: int = 200,
+    parquet: bool = False,
+    config_yaml: str | None = None,
+    max_markdown_rows: int = 60,
+    figure_context: Mapping[str, Any] | None = None,
+) -> ReportBundle:
+    """Write the complete report bundle and return the paths it created."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    meta = dict(meta or {})
+    meta.setdefault("generated_at", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"))
+    meta.setdefault("run_name", out_dir.name)
+
+    bundle = ReportBundle(out_dir=out_dir)
+    table_formats = [f for f in formats if f in ("csv", "json")] or ["csv"]
+    bundle.tables = write_tables(
+        tables, out_dir / "tables", formats=table_formats, parquet=parquet
+    )
+    if figures:
+        context = dict(figure_context or {})
+        for key, frame in tables.items():
+            context.setdefault(key, frame)
+        bundle.figures = render_figures(
+            context, out_dir / "figures", fmt=figure_format, dpi=dpi
+        )
+    if "markdown" in formats:
+        bundle.markdown = out_dir / "report.md"
+        bundle.markdown.write_text(
+            _markdown_document(tables, bundle.figures, meta, config_yaml=config_yaml,
+                               max_rows=max_markdown_rows),
+            encoding="utf-8",
+        )
+    if "html" in formats:
+        bundle.html = out_dir / "report.html"
+        bundle.html.write_text(
+            _html_document(tables, bundle.figures, meta, config_yaml=config_yaml,
+                           max_rows=max_markdown_rows),
+            encoding="utf-8",
+        )
+    if config_yaml:
+        (out_dir / "resolved_config.yaml").write_text(config_yaml, encoding="utf-8")
+
+    manifest = {
+        "insilico_derm_version": __version__,
+        "meta": {k: (str(v) if isinstance(v, Path) else v) for k, v in meta.items()},
+        "tables": {k: [str(p) for p in v] for k, v in bundle.tables.items()},
+        "figures": {k: str(v) for k, v in bundle.figures.items()},
+        "disclaimer": DISCLAIMER,
+        "caveats": CAVEATS,
+    }
+    bundle.manifest = out_dir / "manifest.json"
+    bundle.manifest.write_text(json.dumps(manifest, indent=2, default=str), encoding="utf-8")
+    LOG.info("report bundle written to %s", out_dir)
+    return bundle

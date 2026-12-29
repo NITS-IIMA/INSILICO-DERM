@@ -1,0 +1,479 @@
+"""End-to-end pipeline: prep -> gate -> dock -> rescore -> admet -> skin-pharma -> safety -> report."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from insilico_derm import DISCLAIMER, __version__
+from insilico_derm.admet.importers import merge_external_admet
+from insilico_derm.admet.predictors import admet_frame
+from insilico_derm.chem.descriptors import descriptor_frame
+from insilico_derm.chem.io import LigandSet, load_ligands
+from insilico_derm.config import RunConfig, load_config
+from insilico_derm.docking.affinity import binding_affinity_table
+from insilico_derm.docking.rmsd import redock_validation
+from insilico_derm.docking.runner import (
+    CampaignOutput,
+    DockingRunner,
+    TargetSpec,
+    affinity_records,
+    control_scores,
+)
+from insilico_derm.logging_utils import get_logger
+from insilico_derm.reporting.report import ReportBundle, write_report
+from insilico_derm.reporting.tables import dermo_cosmetic_master_summary, safety_scorecard
+from insilico_derm.seeds import set_global_seed
+from insilico_derm.skin_pharma.markers import calibrate_markers, predict_marker_panel
+from insilico_derm.skin_pharma.penetration import penetration_frame
+from insilico_derm.skin_pharma.quantum import quantum_frame
+from insilico_derm.skin_pharma.safety import (
+    SafetyKnowledgeBase,
+    load_uv_epsilon_table,
+    safety_frame,
+)
+from insilico_derm.skin_pharma.targets import SkinTargetPanel, load_target_panel
+from insilico_derm.stats.correlation import classification_metrics, correlation_table
+from insilico_derm.stats.descriptive import descriptive_table
+from insilico_derm.stats.tests import compare_groups, comparison_table, posthoc_table
+
+LOG = get_logger(__name__)
+
+
+@dataclass(slots=True)
+class PipelineResult:
+    """Every table the pipeline produced, plus the written report bundle."""
+
+    config: RunConfig
+    ligands: LigandSet
+    tables: dict[str, pd.DataFrame] = field(default_factory=dict)
+    campaign: CampaignOutput | None = None
+    report: ReportBundle | None = None
+    meta: dict[str, Any] = field(default_factory=dict)
+
+    def table(self, name: str) -> pd.DataFrame:
+        return self.tables.get(name, pd.DataFrame())
+
+
+def _target_specs(
+    panel: SkinTargetPanel,
+    receptor_dir: Path,
+    *,
+    target_ids: Sequence[str] | None = None,
+    keep_heteroatoms: Iterable[str] = (),
+) -> list[TargetSpec]:
+    """Map panel entries to on-disk receptor files, skipping targets with no structure."""
+    specs: list[TargetSpec] = []
+    for target in panel.select(target_ids):
+        candidates = [
+            receptor_dir / f"{target.id}.pdb",
+            receptor_dir / f"{target.id}.cif",
+            receptor_dir / f"{(target.pdb_id or '').lower()}.pdb",
+            receptor_dir / f"{(target.pdb_id or '').upper()}.pdb",
+        ]
+        path = next((c for c in candidates if c.exists()), None)
+        if path is None:
+            LOG.warning(
+                "no receptor file for target %s in %s (expected %s.pdb); skipped",
+                target.id, receptor_dir, target.id,
+            )
+            continue
+        metal = ("ZN", "CU", "MN", "FE", "MG", "CA")
+        extra = tuple(
+            m for m in metal
+            if any(m in str(r).upper() for r in target.site_residues)
+        )
+        specs.append(
+            TargetSpec(
+                target_id=target.id,
+                receptor_path=path,
+                reference_ligand=target.reference_ligand or "LIG",
+                site_center=target.site_center,
+                site_residues=target.site_residues,
+                keep_heteroatoms=tuple({*keep_heteroatoms, *extra}),
+                metadata=target.as_dict(),
+            )
+        )
+    return specs
+
+
+def run_pipeline(
+    config: RunConfig | str | Path | None = None,
+    *,
+    ligand_source: str | Path | Iterable[str] | None = None,
+    receptor_dir: str | Path | None = None,
+    target_ids: Sequence[str] | None = None,
+    assay_csv: str | Path | None = None,
+    write_reports: bool = True,
+    extra_meta: Mapping[str, Any] | None = None,
+) -> PipelineResult:
+    """Run the complete analysis and write the report bundle.
+
+    Args:
+        config: ``RunConfig``, a path to a YAML config, or ``None`` for built-in defaults.
+        ligand_source: Ligand CSV/SDF/SMI path or an iterable of SMILES.
+        receptor_dir: Directory holding ``<TARGET_ID>.pdb`` receptor files.
+        target_ids: Restrict the panel to these target ids.
+        assay_csv: Optional measured assay table; switches the marker engine to calibrated mode.
+    """
+    cfg = config if isinstance(config, RunConfig) else load_config(config)
+    set_global_seed(cfg.run.seed)
+    out_dir = Path(cfg.run.out_dir)
+    tables: dict[str, pd.DataFrame] = {}
+
+    if ligand_source is None:
+        raise ValueError("ligand_source is required")
+    ligands = load_ligands(
+        ligand_source,
+        ph=cfg.prep.ph,
+        standardize=cfg.prep.standardize_ligands,
+        add_polar_hydrogens=cfg.prep.add_polar_hydrogens,
+        canonicalize_tautomer=cfg.prep.canonicalize_tautomer,
+    )
+
+    # --- descriptors and the drug-likeness gate -----------------------------------
+    descriptors = descriptor_frame(
+        ligands, cfg.gate.lipinski, ph_values=(cfg.skin_pharma.surface_ph,
+                                               cfg.skin_pharma.viable_ph)
+    )
+    if cfg.gate.pains or cfg.gate.brenk:
+        from insilico_derm.chem.alerts import pains_hits
+
+        pains_col, brenk_col = [], []
+        for lig in ligands:
+            pains = pains_hits(lig.mol, "pains") if cfg.gate.pains else []
+            brenk = pains_hits(lig.mol, "brenk") if cfg.gate.brenk else []
+            pains_col.append(";".join(h["description"] for h in pains) or "none")
+            brenk_col.append(";".join(h["description"] for h in brenk) or "none")
+        descriptors["pains_alerts"] = pains_col
+        descriptors["brenk_alerts"] = brenk_col
+    descriptors["provenance"] = "PREDICTED_RULE_BASED"
+    tables["ligand_descriptors"] = descriptors
+    # Keep a single unambiguous `provenance` column downstream: the descriptor block's own
+    # provenance is renamed so it cannot collide with the docking provenance on merge.
+    descriptors_for_merge = descriptors.rename(
+        columns={"provenance": "descriptor_provenance"}
+    )
+
+    if cfg.gate.apply_lipinski_gate:
+        keep = descriptors.loc[descriptors["lipinski_pass"], "ligand"].tolist()
+        dropped = [n for n in ligands.names if n not in keep]
+        if dropped:
+            LOG.info("Lipinski gate removed %d ligand(s): %s", len(dropped), ", ".join(dropped))
+        ligands = ligands.filter(keep)
+        if len(ligands) == 0:
+            raise ValueError("the Lipinski gate removed every ligand")
+
+    # --- target panel and docking --------------------------------------------------
+    panel = load_target_panel(cfg.skin_pharma.targets_config)
+    tables["skin_targets"] = panel.frame()
+    campaign: CampaignOutput | None = None
+    affinity = pd.DataFrame()
+
+    if receptor_dir is not None:
+        specs = _target_specs(
+            panel, Path(receptor_dir), target_ids=target_ids,
+            keep_heteroatoms=cfg.prep.keep_heteroatoms,
+        )
+        if specs:
+            runner = DockingRunner(cfg.docking, cfg.prep, work_dir=out_dir / "work")
+            campaign = runner.run(ligands, specs)
+            tables["structure_qc"] = campaign.receptor_qc_frame()
+            tables["interaction_fingerprints"] = campaign.interaction_frame()
+            tables["interaction_details"] = campaign.interaction_detail_frame()
+            if campaign.failures:
+                tables["run_failures"] = pd.DataFrame(campaign.failures)
+
+            docking = campaign.docking_frame()
+            controls = panel.controls()
+            affinity = binding_affinity_table(
+                affinity_records(campaign, ligands),
+                temperature_k=panel.temperature_k,
+                reference_scores=control_scores(campaign, controls),
+            )
+            merged = affinity.merge(
+                docking.drop(columns=["dg_kcal_mol"], errors="ignore"),
+                on=["ligand", "target"], how="left",
+            ).merge(
+                descriptors_for_merge.drop(columns=["clogp"], errors="ignore"),
+                on="ligand", how="left",
+            )
+            if not tables.get("interaction_fingerprints", pd.DataFrame()).empty:
+                merged = merged.merge(
+                    tables["interaction_fingerprints"], on=["ligand", "target"], how="left"
+                )
+            if "meta_class" in merged.columns:
+                merged["class"] = merged["meta_class"]
+            tables["docking_affinity_matrix"] = merged
+
+            # --- redocking validation -------------------------------------------
+            if cfg.redock.enabled:
+                redock_rows: list[dict[str, Any]] = []
+                for spec in specs:
+                    receptor = campaign.receptors.get(spec.target_id)
+                    if receptor is None:
+                        continue
+                    reference = receptor.cocrystal_ligands.get(
+                        (spec.reference_ligand or "LIG").upper()
+                    )
+                    docked = next(
+                        (r for r in campaign.results if r.receptor == spec.target_id), None
+                    )
+                    if not reference or docked is None:
+                        continue
+                    import numpy as np
+
+                    ref_coords = np.asarray(
+                        [[a.x, a.y, a.z] for a in reference], dtype=float
+                    )
+                    poses = [p for p in docked.poses
+                             if p.coordinates.shape[0] == ref_coords.shape[0]]
+                    if not poses:
+                        LOG.info(
+                            "redocking for %s skipped: the docked ligand has %d atoms but the "
+                            "co-crystal reference has %d - redock the native ligand instead",
+                            spec.target_id, docked.poses[0].coordinates.shape[0],
+                            ref_coords.shape[0],
+                        )
+                        continue
+                    redock_rows.append(
+                        redock_validation(
+                            poses, ref_coords, target=spec.target_id, ligand=docked.ligand,
+                            threshold=cfg.redock.rmsd_threshold,
+                        ).as_dict()
+                    )
+                if redock_rows:
+                    tables["redocking_validation"] = pd.DataFrame(redock_rows)
+
+            # --- ML rescoring -----------------------------------------------------
+            if cfg.rescore.enabled:
+                try:
+                    from insilico_derm.ml.rescore import train_rescorer
+
+                    label = next(
+                        (c for c in ("meta_pic50", "pic50", "exp_dg_kcal_mol")
+                         if c in merged.columns), None
+                    )
+                    model, report = train_rescorer(
+                        merged,
+                        label_column=label,
+                        model=cfg.rescore.model,
+                        ensemble_size=cfg.rescore.ensemble_size,
+                        n_estimators=cfg.rescore.n_estimators,
+                        split=cfg.rescore.split,
+                        test_size=cfg.rescore.test_size,
+                        val_size=cfg.rescore.val_size,
+                        seed=cfg.run.seed,
+                        leakage_check=cfg.rescore.leakage_check,
+                    )
+                    tables["rescore_summary"] = pd.DataFrame([report.as_dict()])
+                    if not report.predictions.empty:
+                        tables["rescore_predictions"] = report.predictions
+                        merged = merged.merge(
+                            report.predictions[["ligand", "target", "rescore_pred",
+                                                "rescore_sigma"]],
+                            on=["ligand", "target"], how="left",
+                        )
+                        tables["docking_affinity_matrix"] = merged
+                    if model is not None and not report.importance.empty:
+                        tables["rescore_feature_importance"] = report.importance
+                except ImportError as exc:
+                    LOG.warning("rescoring skipped: %s", exc)
+        else:
+            LOG.warning("no receptor files matched the target panel; docking skipped")
+
+    # --- ADME/T ---------------------------------------------------------------------
+    if cfg.admet.enabled:
+        admet = admet_frame(ligands)
+        admet = merge_external_admet(admet, cfg.admet.external_csv)
+        tables["admet_scorecard"] = admet
+
+    # --- skin pharmacology ------------------------------------------------------------
+    penetration = pd.DataFrame()
+    markers = pd.DataFrame()
+    if cfg.skin_pharma.enabled:
+        penetration = penetration_frame(
+            ligands,
+            surface_ph=cfg.skin_pharma.surface_ph,
+            viable_ph=cfg.skin_pharma.viable_ph,
+            applied_concentration_uM=cfg.skin_pharma.applied_concentration_uM,
+        )
+        tables["skin_penetration"] = penetration
+        if not affinity.empty:
+            markers = predict_marker_panel(
+                affinity[["ligand", "target", "dg_kcal_mol"]],
+                penetration,
+                panel,
+                applied_concentration_uM=cfg.skin_pharma.applied_concentration_uM,
+                hill_coefficient=cfg.skin_pharma.markers.hill_coefficient,
+                default_emax_percent=cfg.skin_pharma.markers.emax_percent,
+                dg_uncertainty_kcal=cfg.skin_pharma.markers.dg_uncertainty_kcal,
+                n_monte_carlo=cfg.skin_pharma.markers.n_monte_carlo,
+                seed=cfg.run.seed,
+            )
+            tables["marker_predictions"] = markers
+
+            calibration_source = assay_csv or cfg.skin_pharma.markers.calibration_csv
+            if calibration_source is not None and not markers.empty:
+                try:
+                    merged_assay, results = calibrate_markers(
+                        calibration_source, markers, penetration
+                    )
+                    tables["marker_calibration"] = pd.DataFrame(
+                        [r.as_dict() for r in results]
+                    )
+                    tables["marker_calibration_detail"] = merged_assay
+                except (ValueError, ImportError) as exc:
+                    LOG.warning("marker calibration skipped: %s", exc)
+
+    # --- cosmetic safety ---------------------------------------------------------------
+    safety = pd.DataFrame()
+    if cfg.safety.enabled:
+        kb = SafetyKnowledgeBase.from_yaml(cfg.safety.alerts_config)
+        uv_map = (
+            load_uv_epsilon_table(cfg.safety.uv_epsilon_csv)
+            if cfg.safety.uv_epsilon_csv else {}
+        )
+        safety = safety_frame(
+            ligands, kb, uv_epsilon=uv_map,
+            uv_epsilon_cutoff=cfg.safety.uv_epsilon_cutoff,
+            enable_quantum=cfg.safety.quantum,
+        )
+        tables["safety_detail"] = safety
+        tables["safety_scorecard"] = safety_scorecard(safety)
+        tables["quantum_descriptors"] = quantum_frame(
+            ligands, enable_external=cfg.safety.quantum
+        )
+
+    # --- dermo-cosmetic master summary ----------------------------------------------
+    if not affinity.empty and not penetration.empty:
+        tables["dermo_cosmetic_master_summary"] = dermo_cosmetic_master_summary(
+            tables.get("docking_affinity_matrix", pd.DataFrame()),
+            affinity,
+            penetration,
+            tables.get("interaction_fingerprints", pd.DataFrame()),
+            markers,
+            target_meta=tables.get("skin_targets"),
+        )
+
+    # --- statistics -------------------------------------------------------------------
+    stats_frame = tables.get("docking_affinity_matrix", pd.DataFrame())
+    if not stats_frame.empty:
+        group_columns = [c for c in ("target", cfg.stats.group_by) if c in stats_frame.columns]
+        tables["descriptive_statistics"] = descriptive_table(
+            stats_frame, "dg_kcal_mol", group_columns
+        )
+        comparisons = []
+        for column in group_columns:
+            try:
+                comparisons.append(
+                    compare_groups(stats_frame, "dg_kcal_mol", column, alpha=cfg.stats.alpha)
+                )
+            except ImportError as exc:
+                LOG.warning("statistics skipped: %s", exc)
+                break
+        if comparisons:
+            tables["statistical_comparisons"] = comparison_table(
+                comparisons, method=cfg.stats.correction, alpha=cfg.stats.alpha
+            )
+            posthoc = posthoc_table(
+                comparisons, method=cfg.stats.correction, alpha=cfg.stats.alpha
+            )
+            if not posthoc.empty:
+                tables["posthoc_comparisons"] = posthoc
+        pairs = [("dg_kcal_mol", "rescore_pred"), ("dg_kcal_mol", "ligand_efficiency")]
+        if "log_kp_cm_h" in penetration.columns and not penetration.empty:
+            stats_frame = stats_frame.merge(
+                penetration[["ingredient", "log_kp_cm_h"]].rename(
+                    columns={"ingredient": "ligand"}
+                ),
+                on="ligand", how="left",
+            )
+            pairs.append(("dg_kcal_mol", "log_kp_cm_h"))
+        try:
+            tables["correlation_analysis"] = correlation_table(
+                stats_frame, pairs,
+                bootstrap_iterations=cfg.stats.bootstrap_iterations, seed=cfg.run.seed,
+            )
+        except ImportError as exc:
+            LOG.warning("correlation analysis skipped: %s", exc)
+        if "meta_activity" in stats_frame.columns:
+            try:
+                labelled = stats_frame.assign(
+                    _label=stats_frame["meta_activity"].astype(str).str.lower()
+                    .isin(("active", "1", "true", "yes")).astype(int)
+                )
+                auroc_rows: list[dict[str, Any]] = []
+                # Per target: one score per ligand, so actives/decoys are not duplicated.
+                for target, block in labelled.groupby("target", sort=True):
+                    auroc_rows.append(
+                        {
+                            "scope": str(target),
+                            **classification_metrics(
+                                block["dg_kcal_mol"], block["_label"],
+                                bootstrap_iterations=cfg.stats.bootstrap_iterations,
+                                seed=cfg.run.seed,
+                            ),
+                        }
+                    )
+                # Consensus: each ligand's best score across the panel, counted once.
+                best = (
+                    labelled.sort_values("dg_kcal_mol")
+                    .groupby("ligand", as_index=False)
+                    .first()
+                )
+                auroc_rows.append(
+                    {
+                        "scope": "BEST_ACROSS_PANEL",
+                        **classification_metrics(
+                            best["dg_kcal_mol"], best["_label"],
+                            bootstrap_iterations=cfg.stats.bootstrap_iterations,
+                            seed=cfg.run.seed,
+                        ),
+                    }
+                )
+                tables["classification_performance"] = pd.DataFrame(auroc_rows)
+            except ImportError as exc:
+                LOG.warning("classification metrics skipped: %s", exc)
+
+    # --- report ---------------------------------------------------------------------
+    engine_version = (
+        campaign.results[0].engine_version if campaign and campaign.results else "n/a"
+    )
+    meta: dict[str, Any] = {
+        "run_name": cfg.run.name,
+        "seed": cfg.run.seed,
+        "engine": cfg.docking.engine,
+        "engine_version": engine_version,
+        "n_ligands": len(ligands),
+        "n_targets": len(campaign.receptors) if campaign else 0,
+        "n_results": len(campaign.results) if campaign else 0,
+        "n_failures": len(campaign.failures) if campaign else 0,
+        "marker_mode": (
+            "calibrated" if "marker_calibration" in tables else cfg.skin_pharma.markers.mode
+        ),
+        "insilico_derm_version": __version__,
+        "disclaimer": DISCLAIMER,
+        **dict(extra_meta or {}),
+    }
+    pipeline_result = PipelineResult(
+        config=cfg, ligands=ligands, tables=tables, campaign=campaign, meta=meta
+    )
+    if write_reports:
+        pipeline_result.report = write_report(
+            tables,
+            out_dir,
+            meta=meta,
+            formats=cfg.reports.formats,
+            figures=cfg.reports.figures,
+            figure_format=cfg.reports.figure_format,
+            dpi=cfg.reports.dpi,
+            parquet=cfg.reports.parquet,
+            config_yaml=cfg.to_yaml(),
+            figure_context={"control_ligands": list(panel.controls().values())},
+        )
+    return pipeline_result
