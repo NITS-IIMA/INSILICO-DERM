@@ -33,6 +33,7 @@ insilico-derm/
 │   ├── receptors/*.pdb             # tiny synthetic receptor fixtures (no network in CI)
 │   ├── assays/hacat_elisa_demo.csv # HaCaT/HDF ELISA + DCFDA table for calibrated mode
 │   └── uv_epsilon_demo.csv         # measured UV-Vis molar extinction coefficients
+├── environment.yml                 # conda env incl. AutoDock Vina + Open Babel binaries
 ├── docs/protocol.md                # the scientific protocol, equation by equation
 ├── examples/run_demo.sh            # one-command end-to-end demo
 ├── scripts/make_demo_receptors.py  # deterministic fixture generator (--check verifies)
@@ -44,6 +45,7 @@ insilico-derm/
 │   │   ├── descriptors.py          # physchem block, logD(pH), Lipinski + Ghose MR
 │   │   ├── alerts.py               # SMARTS engine + RDKit PAINS/Brenk, conjugation metrics
 │   │   ├── receptor.py             # PDB/mmCIF parsing, water/cofactor policy, QC record
+│   │   ├── fetch.py                # RCSB download, metadata, co-crystal ligand detection
 │   │   └── pocket.py               # explicit / ligand-centroid / LIGSITE-style cavity grids
 │   ├── docking/
 │   │   ├── base.py                 # engine interface, Pose/DockingResult, PDBQT & SDF parsers
@@ -64,7 +66,8 @@ insilico-derm/
 │   ├── stats/                      # descriptives, assumption-driven tests, correlation/AUROC
 │   ├── reporting/                  # tables, 10 publication figures, Markdown/HTML bundle
 │   ├── pipeline.py                 # prep -> dock -> rescore -> admet -> skin -> safety -> report
-│   └── cli.py                      # typer CLI: 8 subcommands
+│   ├── deps.py                     # dependency discovery + Vina/Open Babel bootstrapping
+│   └── cli.py                      # typer CLI: 11 subcommands
 └── tests/                          # 141 tests, no network, no external binaries
 ```
 
@@ -93,16 +96,84 @@ insilico-derm/
 
 ## Installation
 
+### One command, everything included
+
 ```bash
 git clone https://github.com/NITS-IIMA/insilico-derm.git
 cd insilico-derm
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[all]"          # or: pip install -e ".[reports,ml]"
+pip install -e ".[all]"
+
+insilico-derm install-deps     # AutoDock Vina + Open Babel + Meeko
+insilico-derm fetch-receptors --out data/receptors   # 17 real PDB structures
+insilico-derm doctor           # confirm everything is in place
 ```
 
-Extras: `docking` (structure helpers), `ml` (scikit-learn rescoring, AUROC/PR-AUC),
-`reports` (scipy/statsmodels/matplotlib/seaborn/jinja2/pyarrow), `quantum`, `dev`.
+That is the whole setup. `install-deps` pip-installs Open Babel and Meeko as prebuilt wheels and
+downloads the official statically linked AutoDock Vina binary into `~/.insilico-derm/bin`, which
+the pipeline finds without you touching `PATH`. `fetch-receptors` downloads and prepares a real
+receptor for every target in the skin panel. `doctor` prints what is present, what is missing,
+what each one is for, and the exact command that installs it.
+
+### Alternative: conda, which covers every platform
+
+```bash
+conda env create -f environment.yml
+conda activate insilico-derm
+pip install -e .
+```
+
+Use this on Windows or Apple Silicon: `install-deps` downloads a static Vina binary, and the
+Scripps CCSB publishes one only for Linux and Intel macOS. conda-forge builds Vina and Open Babel
+for all platforms, so `environment.yml` is the universal route. `doctor` tells you which applies
+to your machine rather than making you guess.
+
+### What cannot be automated, and why
+
+* **AutoDock Vina is downloaded, not pip-installed.** The `vina` package on PyPI is a source
+  distribution that needs Boost headers and a C++ toolchain; on a clean machine `pip install vina`
+  fails at the build step. The official release binary is statically linked and needs nothing.
+* **Nothing is vendored into this package.** Vina (Apache-2.0), Open Babel (GPL-2.0) and Meeko
+  (LGPL-2.1) are fetched from their own publishers at your request, so each stays under its own
+  licence and none is relicensed by being bundled.
+* **GNINA is not automated.** It is a large per-release CUDA-capable binary; `doctor` points at the
+  project's own instructions instead of guessing a build for your GPU.
+* **NOX4 has no experimental structure** for the human protein, so `fetch-receptors` reports it as
+  a skip with the reason. A homology model has to be built and supplied separately — the package
+  will not fabricate one.
+
+Extras: `docking` (Open Babel, Meeko, structure helpers), `ml` (scikit-learn rescoring,
+AUROC/PR-AUC), `reports` (scipy/statsmodels/matplotlib/seaborn/jinja2/pyarrow), `quantum`, `dev`.
 The core package needs only numpy, pandas, pydantic, pyyaml, typer and RDKit.
+
+---
+
+## Receptor structures
+
+```bash
+insilico-derm fetch-receptors --out data/receptors              # the whole panel
+insilico-derm fetch-receptors --out data/receptors -t KEAP1,MMP9  # selected targets
+insilico-derm fetch-receptors --out data/receptors --keep-structural-waters
+```
+
+For each target this downloads the entry from the RCSB PDB (public domain, CC0), preferring the
+PDB format and falling back to mmCIF for entries too large for it; pulls the real method,
+resolution and R-free from the RCSB data API; cleans the structure, retaining any catalytic metal
+named in the target's `site_residues`; locates the co-crystallised ligand so `box.mode:
+ligand_centroid` has a genuine binding site; and writes `structure_provenance.csv` with a row per
+target, skips and failures included.
+
+Downloads are cached, so a repeat run makes no requests. On a first run the panel resolves like
+this:
+
+```
+[ok] TNF_ALPHA      2AZ5    2.10 A  307      [ok] MMP1     966C   1.90 A  RS2
+[ok] KEAP1          4L7B    2.41 A  1VV      [ok] MMP3     1CIZ   1.64 A  DPS
+[ok] COX2           5KIR    2.70 A  COH      [ok] RARG     2LBD   2.06 A  REA
+...
+[sk] NOX4           no experimental structure for the human protein
+17 prepared, 1 skipped, 0 failed
+```
 
 ---
 
@@ -133,13 +204,29 @@ insilico-derm report      --from-dir reports/demo-run
 ### Using a real docking engine
 
 ```bash
-# AutoDock Vina (Apache-2.0) + Open Babel for PDBQT conversion
-insilico-derm pipeline --engine vina --ligands my_actives.csv --receptors receptors/ \
+insilico-derm install-deps                                     # once
+insilico-derm fetch-receptors --out data/receptors             # once
+insilico-derm pipeline --engine vina --ligands my_actives.csv --receptors data/receptors \
   --config configs/default.yaml --redock
 ```
 
-Set `docking.binary` in the config if the executable is not on `PATH`. A missing binary raises a
-`DockingError` that names the fix — it never silently falls back to the mock engine.
+A missing binary raises a `DockingError` that names the fix — it never silently falls back to the
+mock engine. The engine looks on `PATH` first and then in `~/.insilico-derm/bin`, so a binary
+installed by `install-deps` works without any shell configuration; set `docking.binary` in the
+config to point somewhere else.
+
+Real Vina output for three retinoids against two fetched structures, for comparison with the mock
+scores the demo produces:
+
+| Ingredient | Target | ΔG (kcal/mol) | Ki | LE | Key residues |
+| --- | --- | --- | --- | --- | --- |
+| Retinol | KEAP1 (4L7B) | −8.16 | 1.05 µM | 0.388 | Tyr334, Tyr572, Phe577, Ser363 |
+| All-trans retinoic acid | KEAP1 (4L7B) | −8.01 | 1.34 µM | 0.364 | Tyr334, Tyr572, Phe577, Ser363 |
+| All-trans retinoic acid | TNF-α (2AZ5) | −7.56 | 2.86 µM | 0.344 | Leu120, Gly121, Tyr59, Ser60 |
+| Retinyl palmitate | KEAP1 (4L7B) | −6.78 | 10.81 µM | 0.178 | Arg415, Ala556, Tyr525, Ser555 |
+
+Those are the real Kelch-domain and dimer-interface pockets, and ligand efficiency correctly
+separates the retinoids from the much larger palmitate ester.
 
 ---
 
@@ -295,9 +382,14 @@ Three guard rules keep that table honest, and each has a regression test:
 | **Glide, GOLD, MOE, ICM, CDOCKER** | Commercial | **Deliberately not wrapped.** Their licences restrict redistribution of embedded interfaces and they need a site licence. Run their own CLI and import the scores. |
 | **ADMETlab 3.0, pkCSM, ProTox-3.0, SwissADME, Derek Nexus, VEGA** | Service / commercial terms | **Never called automatically.** Export a batch yourself, under that service's terms and rate limits, and merge it with `admet.importers.load_external_table` (columns are prefixed `ext_` and keep their source). |
 | **PubChem / ZINC** | Public, with usage policies | `chem.io.fetch_pubchem_smiles` is opt-in and never used by the pipeline, CI or tests. Respect PubChem's ≤ 5 requests/second policy. |
-| **PDB structures** | Open (PDB terms) | Not redistributed here. `data/demo/receptors` contains synthetic fixtures only, generated by `scripts/make_demo_receptors.py`. |
+| **PDB structures** | Public domain (CC0) | Downloaded on request by `fetch-receptors`, never redistributed here. `data/demo/receptors` contains synthetic fixtures only, generated by `scripts/make_demo_receptors.py`. |
+| **Meeko** | LGPL-2.1 | Converts RDKit molecules straight to PDBQT, removing Open Babel from the ligand path. |
 
-The package performs **no network access** in any default code path.
+Network access happens in exactly three places, all of them explicit and user-initiated:
+`install-deps` (PyPI and the AutoDock Vina release page), `fetch-receptors` (RCSB PDB), and the
+opt-in `chem.io.fetch_pubchem_smiles`. The pipeline, the test suite and CI make **no** network
+requests — tests stub the HTTP layer, so CI never depends on a public service being up, and no
+personal information is sent in any request.
 
 ---
 

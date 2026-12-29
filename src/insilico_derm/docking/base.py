@@ -6,6 +6,7 @@ the reporting layer never need to know which engine produced a pose.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from abc import ABC, abstractmethod
@@ -103,9 +104,19 @@ class DockingEngine(ABC):
             str(Path(self.binary)) if Path(self.binary).exists() else None
         )
         if resolved is None:
+            # Binaries installed by `insilico-derm install-deps` live in a private directory
+            # that the user may not have added to PATH, so look there before giving up.
+            from ..deps import DEFAULT_BIN_DIR
+
+            candidate = DEFAULT_BIN_DIR / Path(self.binary).name
+            if candidate.exists() and os.access(candidate, os.X_OK):
+                resolved = str(candidate)
+        if resolved is None:
             raise DockingError(
-                f"{self.name} binary {self.binary!r} not found on PATH. Install it, set "
-                f"docking.binary in the config, or run with docking.engine='mock'."
+                f"{self.name} binary {self.binary!r} not found on PATH. Run "
+                f"'insilico-derm install-deps' to install it, or 'insilico-derm doctor' to see "
+                f"what is missing; otherwise set docking.binary in the config, or run with "
+                f"docking.engine='mock'."
             )
         return resolved
 

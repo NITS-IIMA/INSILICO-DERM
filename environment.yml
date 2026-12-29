@@ -1,0 +1,51 @@
+# Conda environment that installs everything, docking binaries included.
+#
+#   conda env create -f environment.yml
+#   conda activate insilico-derm
+#   pip install -e .
+#   insilico-derm doctor
+#
+# This is the route that works on every platform, Windows and Apple Silicon included, because
+# conda-forge builds AutoDock Vina and Open Babel for all of them. If you would rather stay in a
+# plain virtualenv, use `pip install -e ".[all]"` followed by `insilico-derm install-deps`, which
+# downloads the official Vina binary and pip-installs Open Babel - that path covers Linux and
+# Intel macOS.
+#
+# Licences of the non-Python components: AutoDock Vina Apache-2.0, Open Babel GPL-2.0,
+# smina GPL-2.0. All free to install and redistribute; none is vendored into this package.
+name: insilico-derm
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+
+  # Cheminformatics and docking
+  - rdkit>=2023.9
+  - vina>=1.2.5           # AutoDock Vina, built for this platform
+  - openbabel>=3.1        # format conversion, ships the obabel CLI
+  - smina                 # optional Vina fork with alternative scoring functions
+
+  # Scientific stack
+  - numpy>=1.24
+  - pandas>=2.0
+  - scipy>=1.11
+  - scikit-learn>=1.3
+  - statsmodels>=0.14
+  - matplotlib-base>=3.7
+  - seaborn>=0.13
+  - pyarrow>=14
+  - pyyaml>=6.0
+  - pydantic>=2.5
+  - typer>=0.9
+  - jinja2>=3.1
+
+  # Developer tooling
+  - pytest>=7.4
+  - pytest-cov
+  - ruff
+  - mypy
+
+  - pip
+  - pip:
+      - meeko>=0.5        # RDKit -> PDBQT without Open Babel
+      - gemmi             # structure parsing used by meeko
