@@ -42,7 +42,19 @@ AMES_ALERTS: tuple[tuple[str, str, str], ...] = (
     ("AMES_ALKYL_HALIDE", "[CX4;H2,H3][Cl,Br,I]", "Alkyl halide - SN2 DNA alkylation"),
     ("AMES_HYDRAZINE", "[NX3][NX3]", "Hydrazine - radical/alkylating mutagen"),
     ("AMES_POLYCYCLIC", "c1ccc2cc3ccccc3cc2c1", "Polycyclic aromatic - diol-epoxide pathway"),
-    ("AMES_MICHAEL", "[CX3]=[CX3][CX3]=[OX1]", "Michael acceptor - DNA/protein adduction"),
+    # Both alkene carbons and the carbonyl carbon must be free of O/N substituents. A bare
+    # "C=C-C=O" fires on every push-pull enol and conjugated acid in a cosmetic library:
+    # ascorbic acid and its 3-O-ethyl ether (2,3-enediols, electron-rich and not electrophilic
+    # at all) and ferulic acid (a cinnamate; the carboxyl makes it a far weaker acceptor than a
+    # ketone and it is not an Ames mutagen). The guards keep genuine enones, enals and quinones
+    # - acrolein, MVK, cinnamaldehyde, benzoquinone, chalcones, withanolides. Acrylate esters
+    # drop out too, which is right here: they are skin sensitisers, caught by the DPRA domains
+    # in safety.py, rather than bacterial mutagens.
+    (
+        "AMES_MICHAEL",
+        "[CX3;!$([CX3][O,N])]=[CX3;!$([CX3][O,N])][CX3;!$([CX3][O,N])]=[OX1]",
+        "Michael acceptor (enone/enal/quinone) - DNA/protein adduction",
+    ),
 )
 CARCINOGEN_ALERTS: tuple[tuple[str, str, str], ...] = (
     ("CARC_NITROSAMINE", "[NX3][NX2]=O", "N-nitrosamine - IARC cohort of concern"),

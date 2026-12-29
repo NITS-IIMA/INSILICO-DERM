@@ -15,6 +15,15 @@ markers.
 > corrosion), TG 442C (DPRA), TG 442D/E (KeratinoSens, h-CLAT), TG 432 (3T3 NRU phototoxicity),
 > ICH S10, Franz-cell permeation, ELISA/DCFDA, and human patch testing.
 
+> [!CAUTION]
+> **MOCK ENGINE — DO NOT CITE AS SCIENTIFIC RESULTS.** The shipped demo (`examples/run_demo.sh`,
+> the CI artifact, and anything produced with `--engine mock`) runs a descriptor-based surrogate
+> against eight *synthetic* receptor fixtures. It exists so the pipeline, statistics and figures
+> can be exercised offline with no binaries, and it is labelled `MOCK_DRY_RUN` in every table.
+> Those ΔG values carry **no physical meaning whatsoever** and must not appear in a report, a
+> deck or a submission. For real numbers run `insilico-derm install-deps`, then
+> `insilico-derm fetch-receptors`, then the pipeline with `--engine vina`.
+
 ---
 
 ## Repository tree

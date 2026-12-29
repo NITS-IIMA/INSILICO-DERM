@@ -49,6 +49,17 @@ from insilico_derm.skin_pharma.targets import SkinTargetPanel
 LOG = get_logger(__name__)
 
 # Target skin layer -> penetration compartment produced by skin_pharma.penetration.
+#: Observations per predictor below which a regression is treated as overfitted. The
+#: conventional rule of thumb for a stable linear fit is 10-15 observations per term; 10 is
+#: used here as the lenient end of that range.
+EVENTS_PER_PREDICTOR = 10
+
+#: Below this many observations, coefficients are indicative at best whatever the R^2 says.
+SMALL_SAMPLE_N = 12
+
+#: Gap between R^2 and adjusted R^2 that marks the unadjusted value as inflated by predictor count.
+R2_SHRINKAGE_ALERT = 0.15
+
 LAYER_TO_COMPARTMENT: dict[str, str] = {
     "stratum_corneum": "Stratum Corneum",
     "viable_epidermis": "Viable Epidermis",
@@ -323,6 +334,45 @@ class CalibrationResult:
     dropped_predictors: tuple[str, ...] = ()
     calibrated: pd.DataFrame = field(default_factory=pd.DataFrame)
 
+    @property
+    def warnings(self) -> list[str]:
+        """Automatic reliability warnings for this fit.
+
+        A regression on a handful of points fits noise as readily as signal, and a high R^2 on
+        n=9 with 3 predictors says almost nothing. These checks fire on the published rules of
+        thumb so a reader never has to work it out from the numbers themselves.
+        """
+        notes: list[str] = []
+        k = len(self.predictors)
+        if self.n < EVENTS_PER_PREDICTOR * k:
+            notes.append(
+                f"OVERFITTING RISK: n={self.n} for {k} predictor(s); "
+                f"at least {EVENTS_PER_PREDICTOR} observations per predictor "
+                f"(n>={EVENTS_PER_PREDICTOR * k}) are needed for a stable fit"
+            )
+        if self.n < SMALL_SAMPLE_N:
+            notes.append(f"SMALL SAMPLE: n={self.n}; treat coefficients as indicative only")
+        if np.isfinite(self.r2) and np.isfinite(self.r2_adjusted) and (
+            self.r2 - self.r2_adjusted > R2_SHRINKAGE_ALERT
+        ):
+            notes.append(
+                f"R2 drops from {self.r2:.2f} to {self.r2_adjusted:.2f} when adjusted for "
+                f"{k} predictor(s): the unadjusted value is inflated"
+            )
+        if np.isfinite(self.spearman_p) and self.spearman_p > 0.05:
+            notes.append(
+                f"rank correlation is not significant (Spearman p={self.spearman_p:.3g}): "
+                f"the fit does not establish that the model ranks ingredients correctly"
+            )
+        return notes
+
+    @property
+    def reliability(self) -> str:
+        """One-word verdict, so a scan of the table cannot miss a weak fit."""
+        if not self.warnings:
+            return "ADEQUATE"
+        return "UNRELIABLE" if any("OVERFITTING" in w for w in self.warnings) else "WEAK"
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "marker": self.marker,
@@ -337,6 +387,8 @@ class CalibrationResult:
             "spearman_rho": round(self.spearman_rho, 4),
             "spearman_p": f"{self.spearman_p:.3g}",
             "pearson_r": round(self.pearson_r, 4),
+            "reliability": self.reliability,
+            "reliability_warnings": " | ".join(self.warnings) or "none",
             "provenance": "CALIBRATED_ON_MEASURED_DATA",
         }
 

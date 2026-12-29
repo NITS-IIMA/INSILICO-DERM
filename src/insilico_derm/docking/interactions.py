@@ -1,14 +1,21 @@
 """Protein-ligand interaction fingerprinting from docked coordinates.
 
 Geometric criteria follow widely used cut-offs (PLIP-style):
-  * Hydrogen bond      : donor/acceptor heavy-atom distance <= 3.5 A.
-  * Hydrophobic contact: carbon/halogen pair distance <= 4.0 A.
+  * Hydrogen bond      : donor/acceptor heavy-atom distance 2.2 - 3.5 A.
+  * Hydrophobic contact: carbon/halogen pair distance 3.0 - 4.0 A.
   * pi-pi stacking     : aromatic-ring centroid distance <= 5.5 A.
   * cation-pi          : charged centre to ring centroid <= 6.0 A.
   * Salt bridge        : opposite formal charge centres <= 4.0 A.
   * Metal coordination : metal ion to N/O/S <= 2.8 A.
 Hydrogens are not required: heavy-atom geometry is used, which is the standard approach
 for docked poses that lack explicit hydrogens.
+
+**Lower bounds are enforced, and this matters.** Two heavy atoms closer than ~2.2 A are
+interpenetrating, not hydrogen bonded: the shortest O-H...O bonds known in small-molecule
+crystals sit near 2.4 A between the heavy atoms, and anything shorter is a steric clash from a
+badly placed pose. Counting those as contacts produces the classic nonsense of a 0.2 A "hydrogen
+bond" and dozens of them per ligand. Such pairs are therefore recorded as ``clashes`` instead,
+which both keeps the fingerprint physical and surfaces the bad pose rather than hiding it.
 """
 
 from __future__ import annotations
@@ -24,7 +31,15 @@ from insilico_derm.chem.receptor import Atom, Receptor
 from insilico_derm.docking.base import Pose
 
 HBOND_MAX = 3.5
+#: Below this, a polar pair is interpenetrating rather than hydrogen bonded. The shortest
+#: known O-H...O heavy-atom separations are ~2.4 A, so 2.2 A is a generous floor.
+HBOND_MIN = 2.2
 HYDROPHOBIC_MAX = 4.0
+#: Two carbons at less than ~3.0 A are closer than the sum of their van der Waals radii
+#: allows for a favourable contact.
+HYDROPHOBIC_MIN = 3.0
+#: Any heavy-atom pair closer than this is counted as a steric clash.
+CLASH_MAX = 2.2
 PIPI_MAX = 5.5
 CATION_PI_MAX = 6.0
 SALT_BRIDGE_MAX = 4.0
@@ -53,6 +68,9 @@ class InteractionFingerprint:
     cation_pi: list[dict[str, Any]] = field(default_factory=list)
     salt_bridges: list[dict[str, Any]] = field(default_factory=list)
     metal_contacts: list[dict[str, Any]] = field(default_factory=list)
+    #: Heavy-atom pairs closer than CLASH_MAX. A pose with clashes is badly placed, and
+    #: recording them keeps that visible instead of dressing them up as contacts.
+    clashes: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def residues(self) -> list[str]:
@@ -79,6 +97,11 @@ class InteractionFingerprint:
             "n_cation_pi": len(self.cation_pi),
             "n_salt_bridges": len(self.salt_bridges),
             "n_metal_contacts": len(self.metal_contacts),
+            "n_clashes": len(self.clashes),
+            "clash_min_distance_a": (
+                round(min(c["distance_a"] for c in self.clashes), 2) if self.clashes else None
+            ),
+            "pose_is_clashing": bool(self.clashes),
             "n_interacting_residues": len(self.residues),
             "key_residues": ";".join(self.residues[:12]) or "none",
             "hbond_residues": ";".join(
@@ -95,6 +118,7 @@ class InteractionFingerprint:
             ("cation_pi", self.cation_pi),
             ("salt_bridge", self.salt_bridges),
             ("metal_coordination", self.metal_contacts),
+            ("steric_clash", self.clashes),
         ):
             for item in group:
                 rows.append(
@@ -170,6 +194,16 @@ def fingerprint_pose(
             atom = receptor.atoms[int(j)]
             d = float(dist[i, j])
             label = atom.residue_label
+            # A heavy-atom pair this close is interpenetrating. Metals are exempt: genuine
+            # coordination bonds are short (Zn-N near 2.0 A), which is why METAL_MAX is 2.8.
+            if d < CLASH_MAX and atom.element not in METALS:
+                if len(fp.clashes) < max_contacts_per_type:
+                    fp.clashes.append(
+                        {"residue": label, "receptor_atom": atom.name,
+                         "ligand_atom_index": i, "ligand_element": li,
+                         "distance_a": round(d, 2)}
+                    )
+                continue
             if atom.element in METALS and li in POLAR_ELEMENTS and d <= METAL_MAX:
                 if len(fp.metal_contacts) < max_contacts_per_type:
                     fp.metal_contacts.append(
@@ -181,7 +215,7 @@ def fingerprint_pose(
             if (
                 li in POLAR_ELEMENTS
                 and atom.element in POLAR_ELEMENTS
-                and d <= HBOND_MAX
+                and HBOND_MIN <= d <= HBOND_MAX
                 and len(fp.hbonds) < max_contacts_per_type
             ):
                 fp.hbonds.append(
@@ -192,7 +226,7 @@ def fingerprint_pose(
             if (
                 li in HYDROPHOBIC_ELEMENTS
                 and atom.element in HYDROPHOBIC_ELEMENTS
-                and d <= HYDROPHOBIC_MAX
+                and HYDROPHOBIC_MIN <= d <= HYDROPHOBIC_MAX
                 and len(fp.hydrophobic) < max_contacts_per_type
             ):
                 fp.hydrophobic.append(

@@ -89,14 +89,21 @@ def binding_affinity_table(
     temperature_k: float = T_DEFAULT,
     reference_scores: Mapping[str, float] | None = None,
     potency_pic50: Mapping[str, float] | None = None,
+    reference_controls: Mapping[str, str] | None = None,
 ) -> pd.DataFrame:
     """Expand docking records into the full affinity/efficiency table.
 
     Each record must supply ``ligand``, ``target``, ``dg_kcal_mol`` and ``heavy_atoms``;
     ``clogp`` is optional but required for LLE/LELP.
+
+    ``reference_controls`` maps a target to the name of its positive control, which is reported
+    alongside the reference energy so that an absent reference is explained rather than blank.
+    LLE is emitted only when measured potency is supplied in ``potency_pic50``: it is defined as
+    pIC50 - logP, and a docking score is not a pIC50, so inventing one would be a fabrication.
     """
     reference_scores = reference_scores or {}
     potency_pic50 = potency_pic50 or {}
+    reference_controls = reference_controls or {}
     rows: list[dict[str, Any]] = []
     for rec in records:
         dg = float(rec["dg_kcal_mol"])
@@ -104,8 +111,18 @@ def binding_affinity_table(
         clogp = float(rec.get("clogp", 0.0))
         ki = ki_from_dg(dg, temperature_k)
         ki_value, ki_unit = format_ki(ki)
-        ref = reference_scores.get(str(rec["target"]))
+        target_id = str(rec["target"])
+        ref = reference_scores.get(target_id)
+        control_name = reference_controls.get(target_id)
         pic50 = potency_pic50.get(str(rec["ligand"]))
+        # A blank reference must never be unexplained: say which control was expected and why
+        # no value was produced, so a reader is not left guessing whether it failed silently.
+        if ref is not None:
+            reference_status = "docked"
+        elif control_name:
+            reference_status = f"control {control_name!r} not in the ligand set"
+        else:
+            reference_status = "no positive control defined for this target"
         rows.append(
             {
                 "ligand": rec["ligand"],
@@ -123,6 +140,8 @@ def binding_affinity_table(
                     if (lle_value := lipophilic_ligand_efficiency(pic50, clogp)) is not None
                     else None
                 ),
+                "reference_control": control_name or "none",
+                "reference_status": reference_status,
                 "reference_dg_kcal_mol": ref,
                 "ddg_vs_control_kcal_mol": (
                     round(float(ddg), 3)

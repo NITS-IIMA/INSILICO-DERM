@@ -404,6 +404,35 @@ an optimum of 3) and an electrophilicity proxy, with a multi-domain bonus. Bands
 `Strong-Extreme (EC3 proxy <1%)` above. Thresholds reproduce the coarse bands, not individual EC3
 values.
 
+**What a structural alert does and does not mean.** These alerts score *intrinsic electrophilic
+reactivity* — the chemistry of the isolated molecule towards a peptide nucleophile. They are
+deliberately blind to everything that decides whether a real formulation sensitises anyone:
+
+* **Dose and concentration.** EC3 is a dose metric. A potent haptenating group at 0.001 % behaves
+  very differently from the same group at 5 %, and nothing in the structure says which you used.
+* **Formulation.** Encapsulation, esterification, pH, chelation and the vehicle all change how much
+  reactive species ever reaches viable epidermis.
+* **Bioavailability and metabolism.** A molecule that cannot cross the stratum corneum, or that is
+  hydrolysed or conjugated before it gets there, cannot sensitise however reactive it looks on
+  paper. The cLogP term is a crude proxy for this and no more.
+* **Established clinical use.** The alerts carry no knowledge of exposure history.
+
+Two consequences visible in the shipped demo, both of which are the screen behaving correctly
+rather than failing:
+
+* **Dexamethasone** scores `Strong-Extreme` on its α,β-unsaturated ketone and lactone-like motifs.
+  It is a widely used topical anti-inflammatory and is not a clinically important sensitiser. The
+  alert is reporting a genuine reactive motif on a molecule whose real-world behaviour is governed
+  by dose and decades of clinical use.
+* **Withaferin A and Withanolide A** score `Strong-Extreme` on their enone and epoxide groups.
+  Those groups are real, and are exactly why withanolides are electrophilic Nrf2 activators — the
+  mechanism that makes them interesting is the mechanism that fires the alert.
+
+Read the output as *"this molecule carries a reactive motif, so a TG 442C/442D/442E package should
+confirm it at your use concentration"*, never as *"this ingredient is a sensitiser"*. A molecule
+with **no** alert is the more informative result, because the absence of an electrophilic
+mechanism is harder to argue away than its presence.
+
 ### 8.3 Phototoxicity (ICH S10 / OECD TG 432 triage)
 
 14 chromophore alerts: psoralens/furocoumarins, coumarins, benzophenones, anthraquinones,

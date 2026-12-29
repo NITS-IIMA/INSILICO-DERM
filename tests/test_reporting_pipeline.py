@@ -200,27 +200,6 @@ def test_figures_render_from_minimal_context(tmp_path) -> None:
 # ----------------------------------------------------------------- end to end
 
 
-@pytest.fixture(scope="module")
-def pipeline_result(tmp_path_factory, repo_root):
-    out = tmp_path_factory.mktemp("pipeline")
-    cfg = load_config(repo_root / "configs" / "default.yaml")
-    cfg.run.out_dir = out / "run"
-    cfg.run.name = "pytest-run"
-    cfg.skin_pharma.targets_config = repo_root / "configs" / "skin_targets.yaml"
-    cfg.safety.alerts_config = repo_root / "configs" / "safety_alerts.yaml"
-    cfg.safety.uv_epsilon_csv = repo_root / "data" / "demo" / "uv_epsilon_demo.csv"
-    cfg.skin_pharma.markers.n_monte_carlo = 200
-    cfg.stats.bootstrap_iterations = 200
-    cfg.reports.dpi = 72
-    return run_pipeline(
-        cfg,
-        ligand_source=repo_root / "data" / "demo" / "ingredients.csv",
-        receptor_dir=repo_root / "data" / "demo" / "receptors",
-        target_ids=["TNF_ALPHA", "IL6", "KEAP1", "MMP1"],
-        assay_csv=repo_root / "data" / "demo" / "assays" / "hacat_elisa_demo.csv",
-    )
-
-
 def test_pipeline_produces_every_core_table(pipeline_result) -> None:
     expected = {
         "ligand_descriptors", "structure_qc", "docking_affinity_matrix",
