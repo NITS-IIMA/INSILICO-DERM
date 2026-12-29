@@ -121,6 +121,14 @@ def correlation_table(
     return pd.DataFrame(rows)
 
 
+#: An enrichment factor needs at least this many compounds inside the cut-off to mean anything.
+#: Below it the cut rounds to one compound and EF becomes a step function of the panel size.
+MIN_EF_CUTOFF_COMPOUNDS = 5
+
+#: Panels smaller than this are too small for AUROC to count as retrospective validation.
+MIN_SCREEN_SIZE = 50
+
+
 def classification_metrics(
     scores: Sequence[float] | np.ndarray,
     labels: Sequence[int] | np.ndarray,
@@ -158,18 +166,44 @@ def classification_metrics(
         lambda a, b: roc_auc_score(b, a) if len(np.unique(b)) > 1 else np.nan,
         direction, y, n_iterations=bootstrap_iterations, seed=seed,
     )
-    # Enrichment factor at 1% and 5% of the ranked list.
+    # Enrichment factor at the top 1, 5 and 10 per cent of the ranked list.
     order = np.argsort(-direction)
     ranked = y[order]
     n_actives = int(y.sum())
-    enrichment: dict[str, float] = {}
+    notes: list[str] = []
+    enrichment: dict[str, float | None] = {}
     for fraction in (0.01, 0.05, 0.10):
-        cut = max(1, round(fraction * len(y)))
+        key = f"ef_{int(fraction * 100)}pct"
+        ideal_cut = fraction * len(y)
+        if ideal_cut < MIN_EF_CUTOFF_COMPOUNDS:
+            # With 24 compounds the top 1 per cent is 0.24 of a molecule, so the cut rounds up
+            # to 1 and EF_1%, EF_5% and EF_10% all collapse onto the same single compound -
+            # a step function of the panel size, not a measure of enrichment. Reporting it as
+            # a number invites exactly the over-reading this guard prevents.
+            enrichment[key] = None
+            notes.append(
+                f"{key} not reported: the top {fraction:.0%} of {len(y)} compounds is "
+                f"{ideal_cut:.2f} compounds, below the {MIN_EF_CUTOFF_COMPOUNDS} needed for "
+                f"the metric to be meaningful"
+            )
+            continue
+        cut = max(1, round(ideal_cut))
         hits = float(ranked[:cut].sum())
         expected = n_actives * cut / len(y)
-        enrichment[f"ef_{int(fraction * 100)}pct"] = (
-            round(hits / expected, 3) if expected > 0 else float("nan")
+        enrichment[key] = round(hits / expected, 3) if expected > 0 else float("nan")
+
+    if len(y) < MIN_SCREEN_SIZE:
+        notes.append(
+            f"panel of {len(y)} compounds is far below the thousands a virtual screen "
+            f"normally ranks; AUROC and PR-AUC here are descriptive, not a validation"
         )
+    imbalance = n_actives / len(y)
+    if imbalance > 0.6 or imbalance < 0.4:
+        notes.append(
+            f"class imbalance {n_actives}:{len(y) - n_actives} "
+            f"({imbalance:.0%} actives) inflates PR-AUC relative to a balanced set"
+        )
+
     return {
         "n": len(y),
         "n_actives": n_actives,
@@ -179,5 +213,5 @@ def classification_metrics(
         "auroc_ci95_high": round(auroc_ci[1], 4),
         "pr_auc": round(pr_auc, 4),
         **enrichment,
-        "note": "",
+        "note": " | ".join(notes) or "",
     }

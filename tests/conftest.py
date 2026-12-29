@@ -84,3 +84,32 @@ def safety_kb() -> SafetyKnowledgeBase:
 @pytest.fixture(scope="session")
 def demo_ingredients(repo_root: Path) -> Path:
     return repo_root / "data" / "demo" / "ingredients.csv"
+
+
+@pytest.fixture(scope="session")
+def pipeline_result(tmp_path_factory, repo_root: Path):
+    """One end-to-end demo run, shared by every test that inspects the bundle.
+
+    Session-scoped on purpose: the run is the most expensive thing in the suite, and the
+    contract tests all interrogate the same artefacts.
+    """
+    from insilico_derm.config import load_config
+    from insilico_derm.pipeline import run_pipeline
+
+    out = tmp_path_factory.mktemp("pipeline")
+    cfg = load_config(repo_root / "configs" / "default.yaml")
+    cfg.run.out_dir = out / "run"
+    cfg.run.name = "pytest-run"
+    cfg.skin_pharma.targets_config = repo_root / "configs" / "skin_targets.yaml"
+    cfg.safety.alerts_config = repo_root / "configs" / "safety_alerts.yaml"
+    cfg.safety.uv_epsilon_csv = repo_root / "data" / "demo" / "uv_epsilon_demo.csv"
+    cfg.skin_pharma.markers.n_monte_carlo = 200
+    cfg.stats.bootstrap_iterations = 200
+    cfg.reports.dpi = 72
+    return run_pipeline(
+        cfg,
+        ligand_source=repo_root / "data" / "demo" / "ingredients.csv",
+        receptor_dir=repo_root / "data" / "demo" / "receptors",
+        target_ids=["TNF_ALPHA", "IL6", "KEAP1", "MMP1"],
+        assay_csv=repo_root / "data" / "demo" / "assays" / "hacat_elisa_demo.csv",
+    )

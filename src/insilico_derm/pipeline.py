@@ -59,6 +59,33 @@ class PipelineResult:
         return self.tables.get(name, pd.DataFrame())
 
 
+def _merge_without_collisions(
+    left: pd.DataFrame, right: pd.DataFrame, *, on: Sequence[str], how: str = "left"
+) -> pd.DataFrame:
+    """Left-join ``right`` onto ``left``, keeping the left frame's value for shared columns.
+
+    pandas resolves a column present in both frames by emitting ``name_x`` and ``name_y``. That
+    is silent, it breaks any downstream code that asks for ``name``, and it leaves readers of the
+    CSV guessing which copy is authoritative. Here the left frame is always the more specific
+    one - the per-pose affinity block before the per-ligand descriptor block - so duplicated
+    columns are dropped from the right rather than suffixed.
+    """
+    keys = list(on)
+    overlap = [c for c in right.columns if c in left.columns and c not in keys]
+    trimmed = right.drop(columns=overlap) if overlap else right
+    if overlap:
+        LOG.debug("merge on %s: dropped duplicate right-hand column(s) %s", keys, overlap)
+    merged = left.merge(trimmed, on=keys, how=how)
+    # Detect genuine artefacts only: a suffixed name counts as a collision when it did not
+    # exist before the merge. Grid-box geometry legitimately ships `center_x` and `size_y`,
+    # and a name-shape heuristic would flag those forever.
+    before = set(left.columns) | set(trimmed.columns)
+    collisions = [c for c in merged.columns if c.endswith(("_x", "_y")) and c not in before]
+    if collisions:  # pragma: no cover - defensive; the drop above should prevent this
+        raise ValueError(f"merge produced suffixed columns: {sorted(collisions)}")
+    return merged
+
+
 def _target_specs(
     panel: SkinTargetPanel,
     receptor_dir: Path,
@@ -194,17 +221,17 @@ def run_pipeline(
                 affinity_records(campaign, ligands),
                 temperature_k=panel.temperature_k,
                 reference_scores=control_scores(campaign, controls),
+                reference_controls=controls,
             )
-            merged = affinity.merge(
-                docking.drop(columns=["dg_kcal_mol"], errors="ignore"),
-                on=["ligand", "target"], how="left",
-            ).merge(
-                descriptors_for_merge.drop(columns=["clogp"], errors="ignore"),
-                on="ligand", how="left",
+            merged = _merge_without_collisions(
+                affinity, docking, on=["ligand", "target"]
+            )
+            merged = _merge_without_collisions(
+                merged, descriptors_for_merge, on=["ligand"]
             )
             if not tables.get("interaction_fingerprints", pd.DataFrame()).empty:
-                merged = merged.merge(
-                    tables["interaction_fingerprints"], on=["ligand", "target"], how="left"
+                merged = _merge_without_collisions(
+                    merged, tables["interaction_fingerprints"], on=["ligand", "target"]
                 )
             if "meta_class" in merged.columns:
                 merged["class"] = merged["meta_class"]

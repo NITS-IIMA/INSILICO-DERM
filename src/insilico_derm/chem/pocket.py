@@ -63,7 +63,13 @@ def _coords(atoms: Sequence[Atom]) -> np.ndarray:
     return np.asarray([[a.x, a.y, a.z] for a in atoms], dtype=float)
 
 
-def _lining(receptor: Receptor, center: np.ndarray, radius: float = 10.0) -> tuple[str, ...]:
+#: Radius used to list the residues lining a box centre, and to decide whether an
+#: explicitly supplied centre actually sits inside the structure at all.
+_LINING_RADIUS = 10.0
+
+
+def _lining(receptor: Receptor, center: np.ndarray,
+            radius: float = _LINING_RADIUS) -> tuple[str, ...]:
     coords = _coords(receptor.atoms)
     if coords.size == 0:
         return ()
@@ -224,8 +230,30 @@ def define_box(
         if center is None:
             raise ValueError("mode='explicit' requires a centre")
         c = _triple(center)
-        return GridBox(c, size_t, mode, "user-supplied coordinates",
-                       lining_residues=_lining(receptor, np.asarray(c)))
+        lining = _lining(receptor, np.asarray(c))
+        if not lining:
+            # A site centre taken from one crystal form, chain or numbering scheme can land
+            # tens of angstroms away from the structure actually supplied. Docking there is
+            # not wrong-but-approximate, it is empty space: every pose would report zero
+            # contacts. Fall back to a derived box and say so loudly rather than produce a
+            # table of silent zeroes.
+            LOG.warning(
+                "%s: the explicit site centre (%.1f, %.1f, %.1f) has no receptor atom within "
+                "%.0f A - it does not match this structure. Falling back to a derived box.",
+                receptor.name, c[0], c[1], c[2], _LINING_RADIUS,
+            )
+            fallback = define_box(
+                receptor, mode="ligand_centroid", size=size_t, padding=padding,
+                reference_ligand=reference_ligand, site_residues=site_residues,
+            )
+            return GridBox(
+                fallback.center, fallback.size, f"{fallback.mode}_fallback",
+                f"explicit centre ({c[0]:.1f}, {c[1]:.1f}, {c[2]:.1f}) lies outside this "
+                f"structure; {fallback.provenance}",
+                pocket_volume_a3=fallback.pocket_volume_a3,
+                lining_residues=fallback.lining_residues,
+            )
+        return GridBox(c, size_t, mode, "user-supplied coordinates", lining_residues=lining)
 
     if mode == "ligand_centroid":
         candidates = receptor.cocrystal_ligands

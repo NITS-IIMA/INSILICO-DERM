@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -210,6 +211,20 @@ img { max-width: 100%; height: auto; border: 1px solid #e3e8ee; border-radius: 5
 """
 
 
+def _inline_markdown_to_html(text: str) -> str:
+    """Render the inline Markdown used in caveat strings as HTML.
+
+    The caveats are authored once and emitted into both the Markdown and the HTML report, so
+    they carry Markdown emphasis. Escaping them wholesale for HTML leaves literal asterisks and
+    backticks on the page. Escaping happens first and conversion second, so the emphasis markup
+    is honoured while any angle bracket in the text stays inert.
+    """
+    escaped = html.escape(text)
+    escaped = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escaped, flags=re.DOTALL)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    return escaped
+
+
 def _html_document(
     tables: Mapping[str, pd.DataFrame],
     figures: Mapping[str, Path],
@@ -227,7 +242,8 @@ def _html_document(
         f"<p class='caption'>Generated {html.escape(str(meta.get('generated_at')))} by "
         f"insilico-derm v{__version__}, seed {meta.get('seed')}, engine "
         f"<code>{html.escape(str(meta.get('engine')))}</code>.</p>",
-        f"<div class='warning'><strong>Disclaimer.</strong> {html.escape(DISCLAIMER)}</div>",
+        f"<div class='warning'><strong>Disclaimer.</strong> "
+        f"{_inline_markdown_to_html(DISCLAIMER)}</div>",
     ]
     if meta.get("engine") == "mock":
         parts.append(
@@ -254,11 +270,14 @@ def _html_document(
         parts.append(frame.head(max_rows).to_html(index=False, escape=True, na_rep=""))
         if caveat and caveat in CAVEATS:
             parts.append(
-                f"<div class='warning'>{html.escape(CAVEATS[caveat])}</div>"
+                f"<div class='warning'>{_inline_markdown_to_html(CAVEATS[caveat])}</div>"
             )
     parts.append("<h2>Caveats and required confirmatory testing</h2><ul>")
     for key, text in CAVEATS.items():
-        parts.append(f"<li><strong>{html.escape(key)}</strong>: {html.escape(text)}</li>")
+        parts.append(
+            f"<li><strong>{html.escape(key)}</strong>: "
+            f"{_inline_markdown_to_html(text)}</li>"
+        )
     parts.append("</ul>")
     if config_yaml:
         parts.append("<h2>Resolved configuration</h2>")
