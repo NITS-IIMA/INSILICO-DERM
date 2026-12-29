@@ -61,6 +61,17 @@ jobs:
           python -c "
           import insilico_derm, insilico_derm.chem, insilico_derm.docking, insilico_derm.skin_pharma
           print('core import OK', insilico_derm.__version__)"
+      - name: Dependency doctor runs and reports honestly
+        run: |
+          insilico-derm doctor
+          # Vina is absent on the runner, so doctor must say so rather than claim it is ready.
+          insilico-derm doctor | grep -q "vina"
+      - name: Vina bootstrap installs a working binary
+        if: matrix.python-version == '3.11'
+        run: |
+          insilico-derm install-deps --no-python
+          "$HOME/.insilico-derm/bin/vina" --version | grep -i "vina"
+          insilico-derm doctor | grep -E "\[ok\] vina"
 
   demo-report:
     name: End-to-end demo report

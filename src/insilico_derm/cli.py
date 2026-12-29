@@ -400,6 +400,152 @@ def pipeline(
     typer.echo(DISCLAIMER)
 
 
+@app.command()
+def doctor() -> None:
+    """Report every dependency, what it is for, and the exact command to install it."""
+    from insilico_derm.deps import DEFAULT_BIN_DIR, check_dependencies, path_export_hint
+
+    deps = check_dependencies()
+    width = max(len(d.name) for d in deps)
+    typer.echo(f"insilico-derm {__version__} dependency check\n")
+    for dep in deps:
+        marker = {"OK": "[ok]", "MISSING": "[!!]", "OPTIONAL-MISSING": "[--]"}[dep.status]
+        detail = dep.version or dep.location or ""
+        typer.echo(f"  {marker} {dep.name:<{width}}  {detail}")
+        if not dep.found:
+            typer.echo(f"       {dep.purpose}")
+            typer.echo(f"       install: {dep.install_hint}")
+
+    missing_required = [d for d in deps if d.status == "MISSING"]
+    missing_optional = [d for d in deps if d.status == "OPTIONAL-MISSING"]
+    typer.echo("")
+    if missing_required:
+        typer.echo(f"{len(missing_required)} required dependency/dependencies missing.")
+    if any(d.auto_installable for d in missing_required + missing_optional):
+        typer.echo("Run 'insilico-derm install-deps' to install what can be installed "
+                   "automatically.")
+    if not missing_required and not missing_optional:
+        typer.echo("Everything is installed: real docking with --engine vina is available.")
+    elif not missing_required:
+        typer.echo("The pipeline will run. Missing optional components only limit which "
+                   "engines and conversions are available.")
+    if DEFAULT_BIN_DIR.exists():
+        typer.echo(f"\nBinaries installed by this package live in {DEFAULT_BIN_DIR}.")
+        typer.echo(f"To use them from any shell, add:\n  {path_export_hint()}")
+
+
+@app.command(name="install-deps")
+def install_deps(
+    vina: bool = typer.Option(True, "--vina/--no-vina", help="Install AutoDock Vina."),
+    python_extras: bool = typer.Option(
+        True, "--python/--no-python", help="pip install Open Babel, Meeko and gemmi."
+    ),
+    bin_dir: Optional[Path] = typer.Option(
+        None, "--bin-dir", help="Where to put downloaded binaries."
+    ),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Re-download even if present."),
+) -> None:
+    """Install the docking dependencies that can be installed automatically.
+
+    Open Babel and Meeko come from PyPI as prebuilt wheels. AutoDock Vina is downloaded as the
+    official statically linked release binary published by the Scripps CCSB (Apache-2.0); it is
+    not pip-installable, because the PyPI source distribution needs Boost and a C++ toolchain.
+    """
+    from insilico_derm.deps import (
+        DEFAULT_BIN_DIR,
+        install_python_extras,
+        install_vina,
+        path_export_hint,
+    )
+
+    target_dir = bin_dir or DEFAULT_BIN_DIR
+    failures = 0
+
+    if python_extras:
+        typer.echo("Installing Python components (openbabel-wheel, meeko, gemmi)...")
+        installed = install_python_extras()
+        for package in installed:
+            typer.echo(f"  installed {package}")
+        if not installed:
+            typer.echo("  nothing installed - check pip output above", err=True)
+            failures += 1
+
+    if vina:
+        typer.echo(f"Installing AutoDock Vina into {target_dir}...")
+        try:
+            path = install_vina(target_dir, overwrite=overwrite)
+        except RuntimeError as exc:
+            typer.echo(f"  {exc}", err=True)
+            failures += 1
+        else:
+            typer.echo(f"  installed {path}")
+            typer.echo(f"  add to PATH with: {path_export_hint(target_dir)}")
+            typer.echo("  (the pipeline also finds it there without changing PATH)")
+
+    typer.echo("")
+    typer.echo("Run 'insilico-derm doctor' to confirm.")
+    if failures:
+        raise typer.Exit(code=1)
+
+
+@app.command(name="fetch-receptors")
+def fetch_receptors(
+    out: Path = typer.Option(
+        Path("data/receptors"), "--out", "-o", help="Where prepared receptors are written."
+    ),
+    config: Optional[Path] = ConfigOpt,
+    targets: Optional[str] = TargetsOpt,
+    cache_dir: Optional[Path] = typer.Option(
+        None, "--cache-dir", help="Where raw PDB/mmCIF downloads are cached."
+    ),
+    keep_structural_waters: bool = typer.Option(
+        False, "--keep-structural-waters", help="Retain ordered, buried waters."
+    ),
+    overwrite: bool = typer.Option(False, "--overwrite", help="Re-download cached entries."),
+) -> None:
+    """Download and prepare a real receptor structure for every target in the skin panel.
+
+    Entries come from the RCSB PDB (public domain, CC0). Each is cleaned, its co-crystal ligand
+    located for grid-box placement, and a QC row written. Targets with no experimental structure
+    are reported as skipped with the reason, never fabricated.
+    """
+    from insilico_derm.chem.fetch import fetch_frame, fetch_panel_structures
+    from insilico_derm.skin_pharma.targets import load_target_panel
+
+    cfg = _load(config, None, None)
+    panel = load_target_panel(cfg.skin_pharma.targets_config)
+    raw_dir = cache_dir or (Path(out) / "_raw")
+
+    typer.echo(f"Fetching structures for {len(panel)} target(s) from the RCSB PDB...")
+    records = fetch_panel_structures(
+        panel,
+        raw_dir=raw_dir,
+        prepared_dir=out,
+        target_ids=_targets(targets),
+        keep_structural_waters=keep_structural_waters,
+        overwrite=overwrite,
+    )
+
+    frame = fetch_frame(records)
+    _write(frame, Path(out) / "structure_provenance.csv", "structure provenance")
+
+    ok = [r for r in records if r.ok]
+    skipped = [r for r in records if r.status == "skipped"]
+    failed = [r for r in records if r.status == "failed"]
+    typer.echo("")
+    for record in records:
+        if record.ok:
+            resolution = f"{record.resolution_a:.2f} A" if record.resolution_a else "n/a"
+            ligand = record.cocrystal_ligand or "no co-crystal ligand"
+            typer.echo(f"  [ok] {record.target_id:14s} {record.pdb_id}  {resolution:>8s}  {ligand}")
+        else:
+            typer.echo(f"  [{record.status[:2]}] {record.target_id:14s} {record.reason}")
+    typer.echo("")
+    typer.echo(f"{len(ok)} prepared, {len(skipped)} skipped, {len(failed)} failed -> {out}")
+    if ok:
+        typer.echo(f"Run the pipeline against them with:  --receptors {out}")
+
+
 def app_main() -> None:
     """Console-script entry point."""
     try:

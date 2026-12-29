@@ -25,6 +25,34 @@ Every table row carries a provenance tag. Nothing in the report is unlabelled.
 
 ## 1. Structure acquisition and preparation
 
+### 1.0 Automatic retrieval
+
+`chem/fetch.py` turns the PDB identifiers in `configs/skin_targets.yaml` into prepared receptors:
+
+```bash
+insilico-derm fetch-receptors --out data/receptors
+```
+
+Per target: download from `files.rcsb.org`, preferring `.pdb` and falling back to `.cif` for
+entries too large for the legacy format; read method, resolution and R-free from the RCSB data
+API so the QC table carries real provenance rather than an assumption; clean the structure through
+§1.1, automatically retaining any catalytic metal named in that target's `site_residues`; and
+identify the co-crystallised ligand — the largest HETATM residue that is neither crystallisation
+junk nor a cofactor, with at least six heavy atoms — so `box.mode: ligand_centroid` has a genuine
+site to use.
+
+Three rules make the output honest:
+
+* Entries are **cached**; a repeat run issues no requests. Requests are serialised with a delay,
+  because the RCSB is a free shared service.
+* A target marked `requires_homology_model: true`, or carrying a UniProt accession rather than a
+  PDB entry, is **skipped with its reason recorded** and no file written. NOX4 is the one such
+  target in the shipped panel.
+* A failed download becomes a **failure row, not an exception**, so one unreachable entry cannot
+  abort a panel fetch.
+
+Every outcome is written to `structure_provenance.csv`, tagged `RCSB_PDB` or `NOT_RETRIEVED`.
+
 ### 1.1 Receptors
 
 `chem/receptor.py` parses PDB and mmCIF (gzip accepted) without a heavyweight dependency, then
@@ -122,6 +150,24 @@ elements, scores, engine version, box, runtime, provenance, warnings).
 | `mock` | none | descriptor surrogate, tagged `MOCK_DRY_RUN` |
 
 A missing binary raises `DockingError` naming the remedy. There is no silent fallback.
+
+Binaries are resolved on `PATH` first, then in `~/.insilico-derm/bin`, where
+`insilico-derm install-deps` puts them — so an installed engine works without any shell
+configuration. `deps.py` handles the bootstrap:
+
+| Component | How it is obtained | Automatic? |
+| --- | --- | --- |
+| Open Babel | `pip install openbabel-wheel` (prebuilt, ships the `obabel` CLI) | yes |
+| Meeko | `pip install meeko` — RDKit → PDBQT without Open Babel | yes |
+| AutoDock Vina | official statically linked release binary, pinned version | yes, on Linux and Intel macOS |
+| AutoDock Vina | `conda install -c conda-forge vina` | Windows and Apple Silicon |
+| smina, GNINA | conda-forge / the project's own release | no, `doctor` says where |
+
+Vina is downloaded rather than pip-installed because the `vina` package on PyPI is a source
+distribution requiring Boost and a C++ toolchain; `pip install vina` fails on a clean machine. The
+download is validated — size checked, then the binary is run and must report a Vina version — so a
+proxy error page can never be chmod +x and called a docking engine. Nothing is vendored into this
+package: each tool stays under its own licence.
 
 ### 4.2 The mock engine
 
