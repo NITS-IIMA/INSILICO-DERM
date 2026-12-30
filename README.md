@@ -93,20 +93,40 @@ insilico-derm/
 │   │   ├── markers.py              # Hill surrogate + experimental calibration adapter
 │   │   ├── safety.py               # irritation, DPRA, LLNA, phototoxicity screens
 │   │   └── quantum.py              # RDKit proxies + optional xtb/psi4 frontier orbitals
-│   ├── stats/                      # descriptives, assumption-driven tests, correlation/AUROC
-│   ├── reporting/                  # tables, 10 publication figures, Markdown/HTML bundle
-│   ├── pipeline.py                 # prep -> dock -> rescore -> admet -> skin -> safety -> report
+│   ├── prep_ion/
+│   │   ├── speciation.py           # SMARTS/pKa table -> Henderson-Hasselbalch microstates
+│   │   ├── adapters.py             # Dimorphite-DL, Epik/LigPrep and MoKa import adapters
+│   │   ├── writers.py              # Meeko PDBQT (charge preserved) vs Open Babel
+│   │   ├── audit.py                # content-hash gate: distinct charges must stay distinct
+│   │   └── runner.py               # speciation plan + the tables it contributes
+│   ├── benchmark/
+│   │   ├── native.py               # recover the deposited ligand (CCD ideal SDF template)
+│   │   ├── redock.py               # symmetry-aware RMSD against the crystallographic pose
+│   │   ├── enrichment.py           # property-matched decoys, AUROC, BEDROC, EF@1/5/10%
+│   │   └── campaign.py             # resolves both benchmarks against a receptor directory
+│   ├── surface_film/model.py       # charge density, occlusivity tier, TEWL hypothesis band
+│   ├── seepage/model.py            # 5-compartment permeation, retention, clearance sink
+│   ├── applicability.py            # entity classes and the per-stage applicability policy
+│   ├── provenance.py               # the 8-tag vocabulary and its legend
+│   ├── stats/
+│   │   ├── descriptive.py tests.py correlation.py
+│   │   └── chi2.py                 # Pearson chi2, Fisher / Freeman-Halton, effect sizes, FDR
+│   ├── reporting/                  # tables, 13 publication figures, Markdown/HTML bundle
+│   ├── pipeline.py                 # prep -> speciate -> dock -> rescore -> admet -> skin ->
+│   │                               # safety -> film -> seepage -> stats -> report
 │   ├── deps.py                     # dependency discovery + Vina/Open Babel bootstrapping
-│   └── cli.py                      # typer CLI: 12 subcommands
-└── tests/                          # 230 tests, no network, no external binaries
+│   └── cli.py                      # typer CLI: 18 subcommands
+└── tests/                          # 264 tests, no network, no external binaries
 ```
 
 ### Design rationale
 
 1. **Provenance is a first-class column, not a footnote.** Every row carries a tag —
-   `DOCKED`, `MOCK_DRY_RUN`, `PREDICTED_MODEL`, `PREDICTED_RULE_BASED`, `PREDICTED_PROXY`,
-   `IN_SILICO_ALERT`, `MEASURED_IN_VITRO`, `CALIBRATED_ON_MEASURED_DATA` — and the report prints
-   the legend. A reader can always tell a measurement from a model from a mock.
+   `VINA_DOCKING`, `RESCORED_SOLVATED`, `MOCK_DRY_RUN`, `PREDICTED_MODEL`,
+   `PREDICTED_FILM_MODEL`, `PREDICTED_SEEPAGE_MODEL`, `PREDICTED_RULE_BASED`,
+   `PREDICTED_PROXY`, `IN_SILICO_ALERT`, `MEASURED_IN_VITRO`, `CALIBRATED_ON_MEASURED_DATA`,
+   `NOT_APPLICABLE` — and the report prints the legend. A reader can always tell a measurement
+   from a model from a mock, and a refusal from a result.
 2. **Physics and ML stay separated.** The docking engines are adapters behind one interface; the
    ML rescorer is a different module that consumes their output and reports its own uncertainty.
    A rescore never overwrites a docking score in the tables.
@@ -121,6 +141,23 @@ insilico-derm/
 6. **No stubs.** Every function in the core path is implemented; optional capabilities (xtb,
    external ADME/T services, commercial docking suites) degrade with a logged reason, never a
    silent fake value.
+7. **A stage that does not apply reports nothing, not a number.** Each species is classified once
+   — small molecule, counter-ion, repeat unit, oligomer, polyelectrolyte salt, polymer, reference
+   — and every stage is allowed or refused against that class from a single policy table. A
+   polydisperse polyelectrolyte salt never receives a receptor affinity, a Potts-Guy
+   permeability or a marker modulation, because none of those quantities is defined for it.
+   Refused rows are blanked and tagged `NOT_APPLICABLE` with the reason rather than dropped, so a
+   polymer cannot silently vanish from a screen commissioned to cover it.
+8. **The charge state that was docked is audited, not assumed.** Open Babel's `-p 7.4` re-assigns
+   protonation and overrides the input, which makes an acid and its conjugate base
+   byte-identical. Every prepared docking input is content-hashed; when two species declared with
+   different formal charges collapse into the same file, the run stops by default. Pairing charge
+   states is the whole point of screening an ionic complex, and losing the pairing silently turns
+   an artefact into a finding.
+9. **The test is chosen by the data, and the choice is reported.** Chi-square needs large
+   *expected* counts, not observed ones. Where Cochran's rule fails, the statistics module
+   substitutes Fisher's exact test or the Freeman-Halton exact test and records which test ran and
+   why, instead of printing a p-value whose reference distribution does not hold.
 
 ---
 
@@ -223,7 +260,7 @@ build for your GPU would be worse than pointing you at the project's own instruc
 ### Step 5 — Confirm it works
 
 ```bash
-pytest -q                               # 215 tests, no network, no binaries needed
+pytest -q                               # 264 tests, no network, no binaries needed
 ./examples/run_demo.sh                  # full demo bundle on the mock engine
 ```
 
@@ -306,6 +343,18 @@ insilico-derm admet       --ligands data/demo/ingredients.csv
 insilico-derm skin-pharma --ligands data/demo/ingredients.csv --receptors data/demo/receptors --concentration-um 50
 insilico-derm safety      --ligands data/demo/ingredients.csv --uv-epsilon data/demo/uv_epsilon_demo.csv
 insilico-derm report      --from-dir reports/demo-run
+
+# The v0.2.0 stages:
+insilico-derm prep-ion doctor                         # which speciation/rescoring paths exist here
+insilico-derm prep-ion run    --ligands data/demo/ingredients.csv --charge-mode preserve_input
+insilico-derm surface-film    --config configs/default.yaml       # film and conditioning
+insilico-derm seepage         --ligands data/demo/ingredients.csv # 5-compartment permeation
+insilico-derm benchmark redock     -r receptors/ -c configs/vina.yaml
+insilico-derm benchmark enrichment --actives actives.csv --decoys library.csv -r receptors/
+
+# Everything at once, with the charge state preserved and both polymer stages on:
+insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
+  --charge-mode preserve_input --film --seepage --out reports/full-run
 ```
 
 `examples/run_demo.sh` runs the whole thing and prints the schema it produced.
@@ -347,13 +396,14 @@ Written under `--out`, deterministic for a given seed:
 reports/demo-run/
 ├── report.md              # full narrative report, every table, every caveat
 ├── report.html            # same content, print/PDF-ready, sticky table headers
+├── report_standalone.html # one self-contained file: every figure embedded, nothing to lose
 ├── manifest.json          # version, meta, artefact index, disclaimer, caveats
 ├── resolved_config.yaml   # the exact config the run used
 ├── tables/*.csv (+ .json, optional .parquet)
 └── figures/*.png (or .svg)
 ```
 
-### Tables (23 in the demo run)
+### Tables (up to 40, depending on which stages are enabled)
 
 | Table | What it answers |
 | --- | --- |
@@ -375,12 +425,30 @@ reports/demo-run/
 | `correlation_analysis` | Pearson r and Spearman ρ with bootstrap 95 % CIs, plus Lin's concordance coefficient |
 | `classification_performance` | AUROC with bootstrap CI, PR-AUC and enrichment factors at 1/5/10 %, per target and for the best-across-panel consensus |
 | `quantum_descriptors` | Dipole moment, polarisability, HOMO/LUMO, gap, chemical potential, hardness, softness, electrophilicity index ω |
+| `scope_matrix` | Per species × stage: whether the stage applies, and if not, why not. The first table to read when a screen covers anything polymeric |
+| `applicability_domain` | Entity class, whether it was declared or inferred, MW, formal charge, counted repeat units, and the per-stage verdict with its reason |
+| `speciation_summary` / `ligand_speciation` | The ionisation state **actually docked**, the backend that decided it, the contributing groups with their pKa and fraction ionised, and whether the submitted state was overridden |
+| `charge_collapse_audit` | Every prepared docking input with its content hash, declared formal charge and atom count. Two species with different declared charges sharing a hash is a failed run, not a result |
+| `solvated_rescoring` | Raw Vina ΔG beside the implicit-solvent recomputation, with the electrostatic and solvation terms separated and the difference between the two stated |
+| `redock_benchmark` | Per target: the deposited ligand recovered, symmetry-aware RMSD of the top-scored and best pose, and a plain-language verdict — or the reason the target was skipped |
+| `enrichment_benchmark` | AUROC, BEDROC (α = 20), EF@1/5/10 %, active and decoy counts, and the withholding reason where the set was too small to report |
+| `external_dossiers` / `dossier_reconciliation` | Imported Derek, Sarah and QSAR Toolbox determinations, and where each agrees or disagrees with the local structural alert |
+| `surface_film_scorecard` | Charge density (meq/g), amine protonated fraction, SC adsorption index, film continuity index, occlusivity tier, TEWL hypothesis band, PDI and co-formulation risk flags |
+| `seepage_depth_profile` | log Kp, J_ss, lag time, percent of dose in each of the five compartments, seepage index, systemic clearance flag, mass-balance error, and the exclusion reason where the species is out of domain |
+| `chi2_tests` | Per association: the contingency shape, n, the test that was used **and why**, statistic, dof, raw and FDR-adjusted p, effect size with its metric named, odds ratio with 95 % CI, minimum expected count and the fraction of cells below 5 |
+| `chi2_residuals` | Observed and expected counts per cell with Pearson and standardised residuals — where the departure from independence actually sits |
+| `run_warnings` | Every caution the run raised, in one place: surface-patch targets, out-of-domain species, charge collapses, systemic exposure flags, exact-test fallbacks |
 
 ### Figures
 
 `ranked_affinity` · `score_distributions` · `docking_vs_rescore` · `admet_profile` ·
 `redock_rmsd` · `interaction_summary` · **`skin_penetration_map`** ·
-**`binding_energy_matrix`** · **`marker_modulation_panel`** · **`safety_alerts_heatmap`**
+**`binding_energy_matrix`** · **`marker_modulation_panel`** · **`safety_alerts_heatmap`** ·
+**`chi2_contingency_heatmap`** · **`surface_film_scorecard`** · **`seepage_depth_profile`**
+
+`chi2_contingency_heatmap` shows observed against expected counts per cell, coloured by
+standardised residual, with cells whose expected count falls below 5 hatched — those are the
+cells where the chi-square approximation does not hold however large the residual looks.
 
 Two of them, from the committed demo run described in
 [Demo report](#demo-report) below:
@@ -546,6 +614,104 @@ Three guard rules keep that table honest, and each has a regression test:
 
 ---
 
+## Ionic complexes, polyelectrolytes and what each stage can support
+
+A chitosan salt is a polydisperse polycation paired with a small organic acid. It has no single
+structure, no single molecular weight, and no single protonation state. Screening it as though it
+were one molecule produces numbers that look like everything else in the table and mean nothing,
+so this package refuses to do that. Instead a salt is screened **component-resolved**:
+
+| Species | What it stands for | What it supports |
+| --- | --- | --- |
+| Repeat unit, free base and ammonium | one glucosamine unit of the chain | pocket occupancy of the monomer, nothing about the chain |
+| Anomerically capped in-chain mimic | a unit with its glycosidic linkages blocked | chain context, still monomeric |
+| Residual *N*-acetyl unit | the fraction left undeacetylated | the chemistry the DDA leaves behind |
+| DP2 dimer | the shortest real oligomer | a chain-length probe |
+| Counter-ion, neutral and anionic | the acid as supplied and as dissociated | the counter-ion's own target engagement |
+| Reference anchors | known binders and a negative control | whether the setup recovers what it should |
+| **The intact salt** | the ingredient as supplied | **film and conditioning only** |
+
+Run them with an `entity_type` column in the ligand file (`small_molecule`, `counter_ion`,
+`repeat_unit`, `oligomer`, `polyelectrolyte_salt`, `polymer`, `reference`). That declaration is
+authoritative — a repeat unit is indistinguishable from an ordinary small sugar by structure
+alone, so nothing but the declaration can tell them apart — and `tables/scope_matrix.csv` states,
+per species and per stage, what the run is and is not entitled to say.
+
+Both counter-ion forms are screened deliberately. AutoDock Vina's scoring function has no explicit
+electrostatic or desolvation term and reads no partial charges, so docking the acid and the anion
+shows the size of that blind spot directly rather than leaving it implicit. Where the two scores
+are identical, check `tables/charge_collapse_audit.csv` before reading anything into it: Open
+Babel's `-p 7.4` re-assigns protonation and will have produced the same file twice.
+
+```bash
+# Keep the submitted ionisation state, and stop the run if two charge states collapse
+insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
+    --charge-mode preserve_input
+
+# What can actually be done in this environment
+insilico-derm prep-ion doctor
+```
+
+---
+
+## Surface film, conditioning and seepage
+
+Two stages exist because a polymeric ingredient's declared function usually is not receptor
+binding. Chitosan salicylate and chitosan lactate are INCI-listed with purely physicochemical
+functions — film forming, skin conditioning, antioxidant, hair fixing — so a null receptor panel
+is not evidence against them; it is evidence that the panel was the wrong instrument.
+
+**`surface-film`** takes formulation inputs rather than molecular descriptors: the Mn/Mw
+distribution and its PDI, degree of deacetylation, counter-ion chemistry, formulation pH, solids
+loading and any UV-filter co-formulation. It returns charge density in meq/g, an electrostatic
+adsorption proxy onto stratum-corneum lipids and keratin, a film-continuity index, an occlusivity
+tier, a TEWL hypothesis band, and co-formulation risk flags for cationic and photoreactive
+combinations. Everything is tagged `PREDICTED_FILM_MODEL`: it ranks candidate formulations against
+one another and supports no target-mediated claim.
+
+**`seepage`** models the applied dose across five compartments — surface/occlusive film, stratum
+corneum depot, viable epidermis, papillary and reticular dermis, and a systemic/lymphatic sink —
+and reports per-layer retention, a seepage index and a systemic clearance flag. Mass balance is
+enforced to 1e-6 and the integration raises rather than returning a profile that has lost or
+created dose. Species above 500 Da and polyelectrolytes are excluded with a stated reason, because
+the Potts-Guy correlation is fitted on small neutral molecules and the intact barrier excludes
+solutes far smaller than a polymer chain.
+
+Both stages carry calibration hooks — Corneometer/Tewameter for the film, Franz-cell,
+tape-stripping or confocal Raman for the seepage — and switch their provenance tag to
+`CALIBRATED_ON_MEASURED_DATA` only once real pairs have been fitted.
+
+---
+
+## Validating the docking setup itself
+
+A screen that has never been asked to reproduce a known answer has no error bar. Two benchmarks
+are provided, and both withhold rather than estimate when the data cannot support a number.
+
+```bash
+# Can this grid box and this engine put the deposited ligand back where it was?
+insilico-derm benchmark redock -r receptors/ -c configs/vina.yaml
+
+# Does it rank known actives above property-matched decoys?
+insilico-derm benchmark enrichment --actives actives.csv --decoys library.csv \
+    -r receptors/ -c configs/vina.yaml
+```
+
+`benchmark redock` rebuilds each deposited ligand from the RCSB Chemical Component Dictionary
+ideal SDF as a bond-order template — receptor preparation strips the co-crystal ligand, so there
+is otherwise no reference pose to reproduce — re-docks it and reports symmetry-aware heavy-atom
+RMSD for both the top-scored and the best retained pose. Apo structures and targets with no
+deposited ligand are skipped with the reason, not scored.
+
+`benchmark enrichment` matches decoys to actives on molecular weight, cLogP, rotatable bonds,
+hydrogen-bond counts and formal charge, rejecting candidates too similar to an active, so that
+enrichment cannot be won on size alone. It reports AUROC, BEDROC (α = 20) and EF at 1%, 5% and
+10%, and withholds every metric below the minimum active count because those statistics on a
+handful of actives are decided by which compounds happened to be included. Decoys must come from a
+real compound library: generating them would measure the generator.
+
+---
+
 ## External tools, licences and terms of use
 
 | Tool | Licence | Notes |
@@ -561,10 +727,34 @@ Three guard rules keep that table honest, and each has a regression test:
 | **ADMETlab 3.0, pkCSM, ProTox-3.0, SwissADME, Derek Nexus, VEGA** | Service / commercial terms | **Never called automatically.** Export a batch yourself, under that service's terms and rate limits, and merge it with `admet.importers.load_external_table` (columns are prefixed `ext_` and keep their source). |
 | **PubChem / ZINC** | Public, with usage policies | `chem.io.fetch_pubchem_smiles` is opt-in and never used by the pipeline, CI or tests. Respect PubChem's ≤ 5 requests/second policy. |
 | **PDB structures** | Public domain (CC0) | Downloaded on request by `fetch-receptors`, never redistributed here. `data/demo/receptors` contains synthetic fixtures only, generated by `scripts/make_demo_receptors.py`. |
-| **Meeko** | LGPL-2.1 | Converts RDKit molecules straight to PDBQT, removing Open Babel from the ligand path. |
+| **Meeko** | LGPL-2.1 | Converts RDKit molecules straight to PDBQT, removing Open Babel from the ligand path, which is what preserves the submitted charge state. |
+| **Dimorphite-DL** | Apache-2.0 | Optional protomer enumeration across a pH window. |
+| **OpenMM, openff-toolkit** | MIT / Apache-2.0 | Optional implicit-solvent rescoring (GBn2). conda-forge. |
+| **AmberTools (MMPBSA.py)** | GPL-3.0 / LGPL | Optional MM-GBSA rescoring. conda-forge. |
+| **Schrödinger Epik / LigPrep** | Commercial (site licence) | **Not wrapped and not required.** Run them yourself and import the output with `prep_ion.adapters.import_epik_states`, which reads `r_epik_State_Penalty` and converts penalties to Boltzmann populations. Without a licence the built-in Henderson-Hasselbalch triage is used and the report says so. |
+| **Molecular Discovery MoKa** | Commercial (site licence) | Same arrangement, via `import_moka_states`. |
+| **Lhasa Derek Nexus / Sarah Nexus** | Commercial (site licence) | **Never called.** Their determinations are what an ICH M7 assessment rests on and this package's SMARTS screen is not; import an export with `admet.dossiers.import_derek` / `import_sarah` and the reconciliation table reports where the two disagree, in both directions. |
+| **OECD QSAR Toolbox** | Free, registration required | Imported, not reimplemented: `admet.dossiers.import_qsar_toolbox` keeps the category and the analogues used for read-across, which carry more information than the endpoint call. |
+
+### Where the open-source boundary falls
+
+The open-source path is complete and is what runs by default: RDKit for cheminformatics, a curated
+SMARTS/pKa table through Henderson-Hasselbalch for speciation, Meeko for charge-preserving PDBQT,
+AutoDock Vina for docking, optional OpenMM or AmberTools for solvated rescoring, scipy and
+statsmodels for the statistics. Nothing in that path needs a licence.
+
+The commercial tools do two things the open-source path cannot. Epik and MoKa predict pKa with
+trained models and report state penalties, where the built-in table is a triage rule over curated
+functional groups and says so. Derek and Sarah carry curated expert knowledge bases with citable
+reasoning, which is the form of evidence a safety assessor and a regulator accept; a structural
+alert from this package is a screening proxy and is tagged `IN_SILICO_ALERT` precisely so it is
+never mistaken for one. For both, this package imports rather than reimplements: reimplementing
+them would produce something that resembles the accepted answer without being it, which is worse
+than not having it. `insilico-derm prep-ion doctor` prints exactly which path is available here.
 
 Network access happens in exactly three places, all of them explicit and user-initiated:
-`install-deps` (PyPI and the AutoDock Vina release page), `fetch-receptors` (RCSB PDB), and the
+`install-deps` (PyPI and the AutoDock Vina release page), `fetch-receptors` (RCSB PDB, including
+the Chemical Component Dictionary templates the redocking benchmark needs), and the
 opt-in `chem.io.fetch_pubchem_smiles`. The pipeline, the test suite and CI make **no** network
 requests — tests stub the HTTP layer, so CI never depends on a public service being up, and no
 personal information is sent in any request.
@@ -588,8 +778,15 @@ pip install -e ".[all]"
 ruff check src tests scripts && mypy && pytest -q
 ```
 
-215 tests, no network, no external binaries. CI runs lint, types, tests on Python 3.10–3.12, and a
+264 tests, no network, no external binaries. CI runs lint, types, tests on Python 3.10–3.12, and a
 full end-to-end demo report whose artefacts are asserted and uploaded.
+
+`tests/test_v02_contracts.py` pins the behaviours that would let the pipeline publish a number
+meaning something other than what the report says: charge-collapse detection and its failure
+policy, speciation of already-ionised inputs, the `surface_film` polydispersity guard, seepage
+mass balance and polyelectrolyte exclusion, the chi-square expected-count rule and its exact-test
+fallback, declaration-over-inference in the applicability layer, and the blanking of out-of-domain
+rows. Each one corresponds to a specific wrong output produced during development.
 
 ## How to cite
 

@@ -141,11 +141,150 @@ class SafetyConfig(_Base):
     quantum: bool = False
 
 
+class PrepIonConfig(_Base):
+    """Charge-aware ligand preparation.
+
+    ``charge_mode`` decides who assigns the protonation state that is actually docked:
+
+    ``preserve_input``
+        the input SMILES is authoritative. The only mode in which a deliberately paired
+        acid/conjugate-base set survives to the docking input.
+    ``obabel_ph74``
+        Open Babel re-assigns protonation at a fixed pH. Convenient, and it silently
+        overrides the input: paired charge states collapse into byte-identical files.
+    ``dimorphite_enum``
+        Dimorphite-DL enumerates microstates over a pH window (open-source).
+    ``epik_ligprep`` / ``moka_speciation``
+        Schrodinger Epik/LigPrep or Molecular Discovery MoKa, with state penalties and
+        populations. Both are licensed; without a licence the run falls back and says so.
+    """
+
+    enabled: bool = True
+    charge_mode: Literal[
+        "preserve_input", "obabel_ph74", "dimorphite_enum", "epik_ligprep", "moka_speciation"
+    ] = "preserve_input"
+    #: pH at which species are enumerated. The skin surface sits at 4.5-5.5 and the viable
+    #: layers at 7.4, and an ionisable group can change charge between the two.
+    ph: float = Field(default=5.5, ge=0.0, le=14.0)
+    ph_tolerance: float = Field(default=1.0, ge=0.0, le=4.0)
+    #: Keep microstates down to this Boltzmann population; below it they are noise.
+    min_population: float = Field(default=0.05, ge=0.0, le=1.0)
+    max_microstates: int = Field(default=8, ge=1, le=64)
+    #: What to do when two declared charge states produce byte-identical docking inputs.
+    #: ``fail`` is the honest default: the run has lost the distinction it was testing.
+    collapse_policy: Literal["fail", "warn", "ignore"] = "fail"
+    writer: Literal["auto", "meeko", "obabel"] = "auto"
+    epik_path: Path | None = None
+    moka_path: Path | None = None
+
+
+class SolvationConfig(_Base):
+    """Implicit-solvent rescoring of docked poses, reported beside the raw Vina score."""
+
+    backend: Literal["none", "openmm_gbsa", "amber_mmgbsa"] = "none"
+    solvent_model: Literal["GBn2", "OBC2", "HCT"] = "GBn2"
+    max_poses_per_target: int = Field(default=1, ge=1, le=20)
+
+
+class BenchmarkConfig(_Base):
+    """Redocking and decoy-enrichment validation of the docking setup itself."""
+
+    redock: bool = False
+    enrichment: bool = False
+    rmsd_threshold: float = Field(default=2.0, gt=0)
+    decoys_per_active: int = Field(default=50, ge=5)
+    #: Below this many actives no enrichment metric is reported at all, because AUROC and
+    #: EF on a handful of actives are dominated by which compounds happened to be included.
+    min_actives: int = Field(default=5, ge=2)
+    bedroc_alpha: float = Field(default=20.0, gt=0)
+    actives_csv: Path | None = None
+    cache_dir: Path = Path(".cache/benchmark")
+
+
+class MolecularWeightDistribution(_Base):
+    """Polydispersity of the polymer as supplied."""
+
+    mn_kda: float = Field(default=50.0, gt=0)
+    mw_kda: float = Field(default=120.0, gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> MolecularWeightDistribution:
+        if self.mw_kda < self.mn_kda:
+            raise ValueError(
+                f"mw_kda ({self.mw_kda}) must be >= mn_kda ({self.mn_kda}); the weight-average "
+                f"cannot fall below the number-average"
+            )
+        return self
+
+
+class SurfaceFilmConfig(_Base):
+    """Bulk surface film and conditioning behaviour of a polyelectrolyte as supplied.
+
+    This is the one part of the pipeline that applies to the intact polymer rather than to a
+    repeat unit, because film formation is a bulk colloidal property. Nothing here is a
+    receptor claim, and nothing here licenses one.
+    """
+
+    enabled: bool = False
+    mw_kda_distribution: MolecularWeightDistribution = Field(
+        default_factory=MolecularWeightDistribution
+    )
+    degree_of_deacetylation_pct: float = Field(default=85.0, ge=0.0, le=100.0)
+    counter_ion: str = "chloride"
+    formulation_ph: float = Field(default=5.0, ge=0.0, le=14.0)
+    solids_wt_pct: float = Field(default=1.0, gt=0.0, le=100.0)
+    uv_filters: list[str] = Field(default_factory=list)
+    #: Corneometer / Tewameter pairs, if any, to calibrate the TEWL hypothesis band against.
+    calibration_csv: Path | None = None
+
+
+class SeepageConfig(_Base):
+    """Multi-compartment permeation, layer retention and systemic clearance."""
+
+    enabled: bool = False
+    #: Infinite-dose Franz-cell convention: an applied concentration held at the surface for
+    #: the exposure window, not a finite dose that depletes.
+    applied_concentration_ug_ml: float = Field(default=50.0, gt=0)
+    exposure_hours: float = Field(default=8.0, gt=0)
+    #: Franz-cell, tape-stripping or confocal-Raman data to calibrate against.
+    calibration_csv: Path | None = None
+
+
+class DossierConfig(_Base):
+    """Exports from licensed expert systems, imported rather than reimplemented."""
+
+    derek_nexus: Path | None = None
+    sarah_nexus: Path | None = None
+    oecd_qsar_toolbox: Path | None = None
+
+    def as_mapping(self) -> dict[str, Path]:
+        return {
+            name: path for name, path in (
+                ("derek_nexus", self.derek_nexus),
+                ("sarah_nexus", self.sarah_nexus),
+                ("oecd_qsar_toolbox", self.oecd_qsar_toolbox),
+            ) if path is not None
+        }
+
+
+class ChiSquareConfig(_Base):
+    """Contingency and goodness-of-fit testing over the run's categorical outputs."""
+
+    enabled: bool = True
+    #: ``column_a x column_b`` pairs to cross-tabulate. Empty means the built-in plan.
+    pairs: list[str] = Field(default_factory=list)
+    #: Fall back to an exact test when Cochran's rule fails, rather than reporting a chi-square
+    #: statistic whose reference distribution does not hold.
+    exact_fallback: bool = True
+    heatmap: bool = True
+
+
 class StatsConfig(_Base):
     alpha: float = Field(default=0.05, gt=0, lt=1)
     correction: Literal["fdr_bh", "bonferroni", "holm", "none"] = "fdr_bh"
     bootstrap_iterations: int = Field(default=2000, ge=100)
     group_by: str = "class"
+    chi_square: ChiSquareConfig = Field(default_factory=ChiSquareConfig)
 
 
 ReportFormat = Literal["markdown", "html", "csv", "json"]
@@ -161,6 +300,11 @@ class ReportConfig(_Base):
     figures: bool = True
     figure_format: Literal["png", "svg"] = "png"
     dpi: int = Field(default=200, ge=72)
+    #: Emit one self-contained HTML document with every figure inlined, so the report can be
+    #: mailed or archived as a single file.
+    single_document: bool = True
+    #: Render the combined executive and scope matrix across docking, film, seepage, safety.
+    combined_scope_matrix: bool = True
 
 
 class RunConfig(_Base):
@@ -168,13 +312,19 @@ class RunConfig(_Base):
 
     run: RunMeta = Field(default_factory=RunMeta)
     prep: PrepConfig = Field(default_factory=PrepConfig)
+    prep_ion: PrepIonConfig = Field(default_factory=PrepIonConfig)
     gate: GateConfig = Field(default_factory=GateConfig)
     docking: DockingConfig = Field(default_factory=DockingConfig)
     rescore: RescoreConfig = Field(default_factory=RescoreConfig)
+    solvation: SolvationConfig = Field(default_factory=SolvationConfig)
+    benchmark: BenchmarkConfig = Field(default_factory=BenchmarkConfig)
     redock: RedockConfig = Field(default_factory=RedockConfig)
     admet: AdmetConfig = Field(default_factory=AdmetConfig)
     skin_pharma: SkinPharmaConfig = Field(default_factory=SkinPharmaConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
+    dossiers: DossierConfig = Field(default_factory=DossierConfig)
+    surface_film: SurfaceFilmConfig = Field(default_factory=SurfaceFilmConfig)
+    seepage: SeepageConfig = Field(default_factory=SeepageConfig)
     stats: StatsConfig = Field(default_factory=StatsConfig)
     reports: ReportConfig = Field(default_factory=ReportConfig)
 

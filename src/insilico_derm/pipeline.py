@@ -12,6 +12,12 @@ import pandas as pd
 from insilico_derm import DISCLAIMER, __version__
 from insilico_derm.admet.importers import merge_external_admet
 from insilico_derm.admet.predictors import admet_frame
+from insilico_derm.applicability import (
+    applicability_frame,
+    classify_ligands,
+    filter_for_stage,
+    scope_matrix,
+)
 from insilico_derm.chem.descriptors import descriptor_frame
 from insilico_derm.chem.io import LigandSet, load_ligands
 from insilico_derm.config import RunConfig, load_config
@@ -25,6 +31,15 @@ from insilico_derm.docking.runner import (
     control_scores,
 )
 from insilico_derm.logging_utils import get_logger
+from insilico_derm.prep_ion import (
+    audit_prepared_inputs,
+    collapse_warnings,
+    pairs_expected_distinct,
+    plan_speciation,
+    speciation_tables,
+)
+from insilico_derm.prep_ion.audit import PreparedInput, hash_prepared_structure
+from insilico_derm.prep_ion.writers import pdbqt_atom_count
 from insilico_derm.reporting.report import ReportBundle, write_report
 from insilico_derm.reporting.tables import dermo_cosmetic_master_summary, safety_scorecard
 from insilico_derm.seeds import set_global_seed
@@ -132,6 +147,85 @@ def _target_specs(
     return specs
 
 
+def _chi2_source_frame(tables: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
+    """Assemble the per-ligand categorical columns the chi-square plan cross-tabulates.
+
+    The tests span blocks that live in separate tables - docking, safety, ADME/T, film,
+    seepage - so they are joined on ligand first. A one-row-per-ligand-and-target table is
+    reduced to one row per ligand for the blocks that are ligand-level, which keeps a
+    17-target panel from inflating every count seventeenfold and manufacturing significance.
+    """
+    base = tables.get("ligand_descriptors", pd.DataFrame())
+    if base.empty or "ligand" not in base.columns:
+        return pd.DataFrame()
+    pooled = base.copy()
+    for name in ("safety_scorecard", "admet_scorecard", "skin_penetration",
+                 "seepage_depth_profile", "applicability_domain"):
+        frame = tables.get(name, pd.DataFrame())
+        if frame.empty:
+            continue
+        key = next(
+            (c for c in ("ligand", "Ingredient", "ingredient", "species")
+             if c in frame.columns),
+            None,
+        )
+        if key is None:
+            continue
+        right = frame.rename(columns={key: "ligand"})
+        right = right.loc[:, ~right.columns.duplicated()]
+        right = right.drop_duplicates(subset=["ligand"])
+        new_columns = [
+            c for c in right.columns if c == "ligand" or c not in pooled.columns
+        ]
+        pooled = pooled.merge(right[new_columns], on="ligand", how="left")
+
+    docking = tables.get("docking_affinity_matrix", pd.DataFrame())
+    if not docking.empty and {"ligand", "target"} <= set(docking.columns):
+        # H-bond presence is a per-pose property, so target stays in the table for the
+        # `target x hbond_presence` test; it is not merged into the ligand-level block.
+        columns = [
+            c for c in ("ligand", "target", "n_hbonds", "hbond_presence", "class")
+            if c in docking.columns
+        ]
+        pose_level = docking[columns].copy()
+        if "hbond_presence" not in pose_level.columns and "n_hbonds" in pose_level.columns:
+            pose_level["hbond_presence"] = pose_level["n_hbonds"].fillna(0).gt(0).map(
+                {True: "hbond", False: "none"}
+            )
+        ligand_level = [c for c in pooled.columns if c != "ligand"]
+        pooled = pose_level.merge(
+            pooled[["ligand", *ligand_level]], on="ligand", how="left"
+        )
+    return pooled
+
+
+def _parse_chi2_pairs(
+    pairs: Sequence[str], frame: pd.DataFrame
+) -> list[tuple[str, str, str]]:
+    """Turn configured ``"column_a x column_b"`` strings into a test plan."""
+    plan: list[tuple[str, str, str]] = []
+    for entry in pairs:
+        text = str(entry)
+        for separator in (" x ", " X ", " vs ", "~"):
+            if separator in text:
+                left, right = (part.strip() for part in text.split(separator, 1))
+                break
+        else:
+            LOG.warning(
+                "chi-square pair %r has no separator; write it as 'column_a x column_b'", entry
+            )
+            continue
+        missing = [c for c in (left, right) if c not in frame.columns]
+        if missing:
+            LOG.warning(
+                "chi-square pair %r skipped: column(s) %s are not in this run's output",
+                entry, ", ".join(missing),
+            )
+            continue
+        plan.append((f"{left} vs {right}", left, right))
+    return plan
+
+
 def run_pipeline(
     config: RunConfig | str | Path | None = None,
     *,
@@ -199,6 +293,35 @@ def run_pipeline(
         if len(ligands) == 0:
             raise ValueError("the Lipinski gate removed every ligand")
 
+    # --- applicability domain ----------------------------------------------------
+    # Which species each downstream stage may legitimately be applied to is settled here,
+    # once, before any number is produced. A polydisperse polyelectrolyte salt gets no
+    # receptor affinity, no Potts-Guy permeability and no marker modulation, whatever the
+    # rest of the pipeline is capable of computing for it.
+    domains = classify_ligands(ligands)
+    tables["applicability_domain"] = applicability_frame(domains)
+    tables["scope_matrix"] = scope_matrix(domains)
+    run_warnings: list[str] = [
+        f"{name} is classified as {domain.entity_class.replace('_', ' ')} "
+        f"({domain.basis}): {domain.reason('docking')}"
+        for name, domain in domains.items() if domain.is_polymeric
+    ]
+
+    # --- charge-aware preparation -------------------------------------------------
+    speciation = None
+    if cfg.prep_ion.enabled:
+        speciation = plan_speciation(
+            ligands,
+            mode=cfg.prep_ion.charge_mode,
+            ph=cfg.prep_ion.ph,
+            ph_window=(
+                cfg.prep_ion.ph - cfg.prep_ion.ph_tolerance,
+                cfg.prep_ion.ph + cfg.prep_ion.ph_tolerance,
+            ),
+        )
+        tables.update(speciation_tables(speciation))
+        run_warnings.extend(speciation.warnings)
+
     # --- target panel and docking --------------------------------------------------
     panel = load_target_panel(cfg.skin_pharma.targets_config)
     tables["skin_targets"] = panel.frame()
@@ -211,8 +334,64 @@ def run_pipeline(
             keep_heteroatoms=cfg.prep.keep_heteroatoms,
         )
         if specs:
-            runner = DockingRunner(cfg.docking, cfg.prep, work_dir=out_dir / "work")
+            tractability = {t.id: t.pocket_tractability for t in panel.select(None)}
+            patches = [t for t in specs if tractability.get(t.target_id) == "ppi_surface_patch"]
+            if patches:
+                run_warnings.append(
+                    f"{', '.join(sorted(t.target_id for t in patches))}: the grid box covers a "
+                    f"protein-protein interface with no small-molecule pocket. Scores there "
+                    f"report surface complementarity and must not be read as inhibition."
+                )
+            runner = DockingRunner(
+                cfg.docking, cfg.prep, work_dir=out_dir / "work",
+                charge_mode=cfg.prep_ion.charge_mode if cfg.prep_ion.enabled else "obabel_ph74",
+                ligand_writer=cfg.prep_ion.writer,
+                keep_pose_files=cfg.solvation.backend != "none",
+            )
             campaign = runner.run(ligands, specs)
+
+            # --- charge-collapse audit gate ------------------------------------
+            # Every PDBQT the engine actually docked is hashed. When two species that were
+            # declared with different formal charges produce byte-identical docking input,
+            # the comparison the run was set up to make no longer exists, and any difference
+            # between their scores would be noise reported as a finding.
+            if cfg.docking.engine != "mock":
+                prepared: list[PreparedInput] = []
+                for pdbqt in sorted((out_dir / "work").rglob("*.pdbqt")):
+                    name = pdbqt.stem
+                    if name in campaign.receptors or name not in set(ligands.names):
+                        continue
+                    if any(item.ligand == name for item in prepared):
+                        continue
+                    prepared.append(
+                        PreparedInput(
+                            ligand=name, path=pdbqt,
+                            formal_charge=int(
+                                getattr(ligands[name], "formal_charge", 0)
+                            ),
+                            sha256=hash_prepared_structure(pdbqt),
+                            n_atoms=pdbqt_atom_count(pdbqt),
+                        )
+                    )
+                if prepared:
+                    declared = {
+                        item.ligand: item.formal_charge for item in prepared
+                    }
+                    audit = audit_prepared_inputs(
+                        prepared, policy=cfg.prep_ion.collapse_policy
+                    )
+                    tables["charge_collapse_audit"] = audit.input_frame()
+                    if not audit.clean:
+                        tables["charge_collapse_groups"] = audit.frame()
+                    run_warnings.extend(collapse_warnings(audit))
+                    expected = pairs_expected_distinct(
+                        [item.ligand for item in prepared], declared
+                    )
+                    LOG.info(
+                        "charge-collapse audit: %d prepared input(s), %d pair(s) required to "
+                        "stay distinct, %d collapse(s) found",
+                        len(prepared), len(expected), len(audit.collapses),
+                    )
             tables["structure_qc"] = campaign.receptor_qc_frame()
             tables["interaction_fingerprints"] = campaign.interaction_frame()
             tables["interaction_details"] = campaign.interaction_detail_frame()
@@ -239,6 +418,7 @@ def run_pipeline(
                 )
             if "meta_class" in merged.columns:
                 merged["class"] = merged["meta_class"]
+            merged = filter_for_stage(merged, domains, "docking")
             tables["docking_affinity_matrix"] = merged
 
             # --- redocking validation -------------------------------------------
@@ -317,11 +497,50 @@ def run_pipeline(
         else:
             LOG.warning("no receptor files matched the target panel; docking skipped")
 
+    # --- implicit-solvent rescoring -------------------------------------------------
+    # Vina's function has no electrostatic or desolvation term, which is the dominant
+    # interaction for a charged species. Rescoring is reported beside the raw score, never
+    # in place of it: where the two disagree the ranking is not robust to the choice of
+    # scoring function, and that is itself the finding.
+    if cfg.solvation.backend != "none" and campaign is not None:
+        from insilico_derm.docking.solvation import (
+            rescore_poses,
+            solvation_frame,
+            solvation_warnings,
+        )
+
+        pose_entries: list[dict[str, Any]] = []
+        for result in campaign.results:
+            for pose in result.poses[: cfg.solvation.max_poses_per_target]:
+                pose_entries.append(
+                    {
+                        "ligand": result.ligand,
+                        "target": result.receptor,
+                        "pose_rank": getattr(pose, "rank", 1),
+                        "dg_kcal_mol": getattr(pose, "dg_kcal_mol", float("nan")),
+                        "complex_pdb": getattr(result, "complex_path", None),
+                        "ligand_sdf": getattr(result, "ligand_path", None),
+                    }
+                )
+        solvated = rescore_poses(
+            pose_entries,
+            backend=cfg.solvation.backend,
+            solvent_model=cfg.solvation.solvent_model,
+            work_dir=out_dir / "work" / "solvation",
+        )
+        if solvated:
+            tables["solvated_rescoring"] = solvation_frame(solvated)
+            charged = [
+                name for name, lig in zip(ligands.names, ligands)
+                if getattr(lig, "formal_charge", 0) != 0
+            ]
+            run_warnings.extend(solvation_warnings(solvated, charged))
+
     # --- ADME/T ---------------------------------------------------------------------
     if cfg.admet.enabled:
         admet = admet_frame(ligands)
         admet = merge_external_admet(admet, cfg.admet.external_csv)
-        tables["admet_scorecard"] = admet
+        tables["admet_scorecard"] = filter_for_stage(admet, domains, "admet")
 
     # --- skin pharmacology ------------------------------------------------------------
     penetration = pd.DataFrame()
@@ -333,6 +552,7 @@ def run_pipeline(
             viable_ph=cfg.skin_pharma.viable_ph,
             applied_concentration_uM=cfg.skin_pharma.applied_concentration_uM,
         )
+        penetration = filter_for_stage(penetration, domains, "penetration")
         tables["skin_penetration"] = penetration
         if not affinity.empty:
             markers = predict_marker_panel(
@@ -346,6 +566,7 @@ def run_pipeline(
                 n_monte_carlo=cfg.skin_pharma.markers.n_monte_carlo,
                 seed=cfg.run.seed,
             )
+            markers = filter_for_stage(markers, domains, "markers")
             tables["marker_predictions"] = markers
 
             calibration_source = assay_csv or cfg.skin_pharma.markers.calibration_csv
@@ -374,11 +595,105 @@ def run_pipeline(
             uv_epsilon_cutoff=cfg.safety.uv_epsilon_cutoff,
             enable_quantum=cfg.safety.quantum,
         )
+        safety = filter_for_stage(safety, domains, "safety")
         tables["safety_detail"] = safety
-        tables["safety_scorecard"] = safety_scorecard(safety)
+        scorecard = safety_scorecard(safety)
+        tables["safety_scorecard"] = scorecard
         tables["quantum_descriptors"] = quantum_frame(
             ligands, enable_external=cfg.safety.quantum
         )
+
+        # Expert-system dossiers are imported, not reimplemented: a Derek or Sarah
+        # determination is what a safety assessor will accept, and the local SMARTS screen
+        # is not. Where the two disagree, both are reported.
+        dossier_paths = cfg.dossiers.as_mapping()
+        if dossier_paths:
+            from insilico_derm.admet.dossiers import (
+                dossier_warnings,
+                load_dossiers,
+                reconcile_with_local,
+            )
+
+            external = load_dossiers(dossier_paths)
+            if not external.empty:
+                tables["external_dossiers"] = external
+                reconciliation = reconcile_with_local(external, scorecard)
+                if not reconciliation.empty:
+                    tables["dossier_reconciliation"] = reconciliation
+                    run_warnings.extend(dossier_warnings(reconciliation))
+
+    # --- surface film and conditioning -------------------------------------------
+    # This is the one stage that applies to the polymer as supplied rather than to a repeat
+    # unit, because film formation is a bulk colloidal property of the chain-length
+    # distribution. It is a formulation-physics hypothesis, not a receptor claim, and the
+    # provenance tag says so.
+    if cfg.surface_film.enabled:
+        from insilico_derm.surface_film import (
+            FilmFormulation,
+            film_frame,
+            film_profile,
+            film_warnings,
+        )
+
+        formulation = FilmFormulation(
+            name=cfg.run.name,
+            mn_kda=cfg.surface_film.mw_kda_distribution.mn_kda,
+            mw_kda=cfg.surface_film.mw_kda_distribution.mw_kda,
+            degree_of_deacetylation_pct=cfg.surface_film.degree_of_deacetylation_pct,
+            counter_ion=cfg.surface_film.counter_ion,
+            formulation_ph=cfg.surface_film.formulation_ph,
+            solids_wt_pct=cfg.surface_film.solids_wt_pct,
+            uv_filter_present=bool(cfg.surface_film.uv_filters),
+            uv_filter_name=", ".join(cfg.surface_film.uv_filters),
+        )
+        profile = film_profile(formulation)
+        tables["surface_film_scorecard"] = film_frame([formulation])
+        run_warnings.extend(film_warnings([profile]))
+        if cfg.surface_film.calibration_csv is not None:
+            from insilico_derm.surface_film import calibrate_film
+
+            try:
+                merged_film, film_fit = calibrate_film(
+                    tables["surface_film_scorecard"], cfg.surface_film.calibration_csv
+                )
+                tables["surface_film_calibration_detail"] = merged_film
+                tables["surface_film_calibration"] = film_fit
+            except (OSError, ValueError) as exc:
+                LOG.warning("surface film calibration skipped: %s", exc)
+
+    # --- seepage, layer retention and clearance -----------------------------------
+    if cfg.seepage.enabled and not penetration.empty:
+        from insilico_derm.seepage import (
+            inputs_from_penetration,
+            seepage_frame,
+            seepage_warnings,
+        )
+
+        seepage_inputs = inputs_from_penetration(
+            penetration,
+            charges={name: int(getattr(lig, "formal_charge", 0))
+                     for name, lig in zip(ligands.names, ligands)},
+            entity_classes={name: domain.entity_class
+                            for name, domain in domains.items()},
+        )
+        seepage = seepage_frame(
+            seepage_inputs,
+            exposure_hours=cfg.seepage.exposure_hours,
+            applied_concentration_ug_ml=cfg.seepage.applied_concentration_ug_ml,
+        )
+        if not seepage.empty:
+            seepage = filter_for_stage(seepage, domains, "seepage")
+            tables["seepage_depth_profile"] = seepage
+            run_warnings.extend(seepage_warnings(seepage))
+        if cfg.seepage.calibration_csv is not None:
+            from insilico_derm.seepage import calibrate_seepage
+
+            try:
+                measured, fit = calibrate_seepage(seepage, cfg.seepage.calibration_csv)
+                tables["seepage_calibration_detail"] = measured
+                tables["seepage_calibration"] = fit
+            except (OSError, ValueError) as exc:
+                LOG.warning("seepage calibration skipped: %s", exc)
 
     # --- dermo-cosmetic master summary ----------------------------------------------
     if not affinity.empty and not penetration.empty:
@@ -471,6 +786,42 @@ def run_pipeline(
             except ImportError as exc:
                 LOG.warning("classification metrics skipped: %s", exc)
 
+    # --- categorical association tests ----------------------------------------------
+    # Chi-square needs expected counts, not observed ones, to be large enough. When
+    # Cochran's rule fails the statistic's reference distribution does not hold, so an exact
+    # test is substituted rather than a chi-square p-value being reported anyway.
+    if cfg.stats.chi_square.enabled:
+        from insilico_derm.stats.chi2 import run_test_plan
+
+        pooled = _chi2_source_frame(tables)
+        if not pooled.empty:
+            plan = _parse_chi2_pairs(cfg.stats.chi_square.pairs, pooled)
+            try:
+                chi2_tests, chi2_residuals, chi2_results = run_test_plan(
+                    pooled, plan or None,
+                    method=cfg.stats.correction, alpha=cfg.stats.alpha,
+                )
+            except ImportError as exc:
+                LOG.warning("chi-square tests skipped: %s", exc)
+            else:
+                if not chi2_tests.empty:
+                    tables["chi2_tests"] = chi2_tests
+                if not chi2_residuals.empty:
+                    tables["chi2_residuals"] = chi2_residuals
+                exact = [r for r in chi2_results if "exact" in r.test]
+                if exact:
+                    run_warnings.append(
+                        f"{len(exact)} of {len(chi2_results)} categorical tests fell back to "
+                        f"an exact test because expected cell counts were too small for the "
+                        f"chi-square approximation: "
+                        f"{', '.join(sorted(r.name for r in exact))}."
+                    )
+
+    if run_warnings:
+        tables["run_warnings"] = pd.DataFrame(
+            {"warning": run_warnings, "provenance": "NOT_APPLICABLE"}
+        )
+
     # --- report ---------------------------------------------------------------------
     engine_version = (
         campaign.results[0].engine_version if campaign and campaign.results else "n/a"
@@ -487,6 +838,10 @@ def run_pipeline(
         "marker_mode": (
             "calibrated" if "marker_calibration" in tables else cfg.skin_pharma.markers.mode
         ),
+        "charge_mode": cfg.prep_ion.charge_mode if cfg.prep_ion.enabled else "obabel_ph74",
+        "solvation_backend": cfg.solvation.backend,
+        "n_polymeric_species": sum(1 for d in domains.values() if d.is_polymeric),
+        "n_warnings": len(run_warnings),
         "insilico_derm_version": __version__,
         "disclaimer": DISCLAIMER,
         **dict(extra_meta or {}),
@@ -505,6 +860,7 @@ def run_pipeline(
             dpi=cfg.reports.dpi,
             parquet=cfg.reports.parquet,
             config_yaml=cfg.to_yaml(),
+            single_document=cfg.reports.single_document,
             figure_context={"control_ligands": list(panel.controls().values())},
         )
     return pipeline_result

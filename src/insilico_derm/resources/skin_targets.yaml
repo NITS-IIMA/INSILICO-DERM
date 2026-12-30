@@ -1,244 +1,460 @@
-# Curated dermo-cosmetic target panel, mapped skin layer -> cell type -> biological process.
-# PDB IDs are literature-standard starting structures; ALWAYS re-validate resolution,
-# missing residues and the co-crystallised ligand before production use.
 meta:
-  version: "0.1.0"
+  version: 0.2.0
   temperature_k: 298.15
-  notes: >
-    Binding sites are given as explicit grid centres where a widely used site is documented,
-    otherwise set box.mode=ligand_centroid and supply the co-crystallised ligand residue name.
-
+  notes: 'Binding sites are given as audited single-chain grid centres. Leaving site_center null makes
+    the box fall back to the centroid of the annotated site residues taken across EVERY chain of the deposit;
+    in a homodimer such as 5KIR that lands in the dimer interface rather than either active site. Each
+    centre below was derived from one chain of the deposited structure and verified for enclosure of its
+    annotated residues, for retention of the catalytic cofactor and for proximity to the deposited active-site
+    ligand. pocket_tractability says what kind of site it is: ''cavity'' an enclosed pocket, ''metal_chelate''
+    a cavity whose recognition is dominated by a catalytic metal that must be retained, ''ppi_surface_patch''
+    a protein-protein interface with no pocket, where a docking score reports surface complementarity
+    and must not be read as inhibition. ALWAYS re-validate resolution, missing residues and the co-crystallised
+    ligand before production use.'
 targets:
-  - id: TNF_ALPHA
-    name: "Tumour necrosis factor alpha"
-    pdb_id: "2AZ5"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, macrophage, langerhans_cell]
-    process: inflammation_cytokine
-    marker: TNF_ALPHA
-    reference_ligand: "307"
-    site_center: [-19.5, 74.5, 33.6]
-    site_residues: ["TYR59", "TYR119", "LEU57", "GLY121", "TYR151"]
-    positive_control: "SPD-304"
-
-  - id: IL6
-    name: "Interleukin-6"
-    pdb_id: "1P9M"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, fibroblast, macrophage]
-    process: inflammation_cytokine
-    marker: IL6
-    reference_ligand: null
-    site_center: null
-    site_residues: ["ARG179", "GLN175", "LEU178", "ARG182"]
-    positive_control: "Quercetin"
-
-  - id: IL1B
-    name: "Interleukin-1 beta"
-    pdb_id: "2NVH"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, macrophage]
-    process: inflammation_cytokine
-    marker: IL1B
-    reference_ligand: null
-    site_center: null
-    site_residues: ["LYS103", "GLU105", "LEU134", "LYS93"]
-    positive_control: "Dexamethasone"
-
-  - id: IKKB
-    name: "IkappaB kinase beta"
-    pdb_id: "4KIK"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, macrophage]
-    process: nfkb_signalling
-    marker: TNF_ALPHA
-    reference_ligand: "1S9"
-    site_center: null
-    site_residues: ["CYS99", "MET96", "GLU97", "ASP103"]
-    positive_control: "TPCA-1"
-
-  - id: NLRP3
-    name: "NLRP3 NACHT domain"
-    pdb_id: "6NPY"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, macrophage]
-    process: inflammasome
-    marker: IL1B
-    reference_ligand: "ADP"
-    site_center: null
-    site_residues: ["ARG578", "ALA228", "TYR632", "PHE575"]
-    positive_control: "MCC950"
-
-  - id: COX2
-    name: "Cyclooxygenase-2 (PTGS2)"
-    pdb_id: "5KIR"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, macrophage]
-    process: eicosanoid_inflammation
-    marker: TNF_ALPHA
-    reference_ligand: "ID8"
-    site_center: null
-    site_residues: ["ARG120", "TYR355", "SER530", "VAL523"]
-    positive_control: "Celecoxib"
-
-  - id: KEAP1
-    name: "Keap1 Kelch domain (Nrf2 activation axis)"
-    pdb_id: "4L7B"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, fibroblast]
-    process: oxidative_stress_nrf2
-    marker: ROS
-    reference_ligand: "1VV"
-    site_center: null
-    site_residues: ["ARG415", "ARG483", "SER508", "TYR334", "TYR572"]
-    positive_control: "Sulforaphane"
-
-  - id: XO
-    name: "Xanthine oxidase"
-    pdb_id: "3NVY"
-    layer: dermis_papillary
-    cell_types: [fibroblast, endothelial_cell]
-    process: ros_generating_enzyme
-    marker: ROS
-    reference_ligand: "TEI"
-    site_center: null
-    site_residues: ["GLU802", "ARG880", "PHE914", "THR1010"]
-    positive_control: "Febuxostat"
-
-  - id: NOX4
-    name: "NADPH oxidase 4 dehydrogenase domain (homology-ready)"
-    pdb_id: "O94832"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, fibroblast]
-    process: ros_generating_enzyme
-    marker: ROS
-    reference_ligand: null
-    site_center: null
-    site_residues: []
-    positive_control: "GKT137831"
-    requires_homology_model: true
-
-  - id: MMP1
-    name: "Matrix metalloproteinase-1 (interstitial collagenase)"
-    pdb_id: "966C"
-    layer: dermis_papillary
-    cell_types: [fibroblast]
-    process: ecm_collagen_degradation
-    marker: MMP1
-    reference_ligand: null
-    site_center: null
-    site_residues: ["HIS218", "HIS222", "HIS228", "GLU219", "ZN"]
-    positive_control: "Epigallocatechin gallate"
-
-  - id: MMP3
-    name: "Matrix metalloproteinase-3 (stromelysin-1)"
-    pdb_id: "1CIZ"
-    layer: dermis_papillary
-    cell_types: [fibroblast]
-    process: ecm_collagen_degradation
-    marker: MMP1
-    reference_ligand: null
-    site_center: null
-    site_residues: ["HIS201", "HIS205", "HIS211", "GLU202"]
-    positive_control: "Batimastat"
-
-  - id: MMP9
-    name: "Matrix metalloproteinase-9 (gelatinase B)"
-    pdb_id: "4H82"
-    layer: dermis_reticular
-    cell_types: [fibroblast, macrophage]
-    process: ecm_collagen_degradation
-    marker: MMP1
-    reference_ligand: null
-    site_center: null
-    site_residues: ["HIS401", "HIS405", "HIS411", "GLU402", "LEU188"]
-    positive_control: "Doxycycline"
-
-  - id: TYROSINASE
-    name: "Tyrosinase (Agaricus bisporus surrogate)"
-    pdb_id: "2Y9X"
-    layer: viable_epidermis
-    cell_types: [melanocyte]
-    process: pigmentation
-    marker: null
-    reference_ligand: "TRO"
-    site_center: null
-    site_residues: ["HIS61", "HIS85", "HIS259", "HIS263", "HIS296", "CU"]
-    positive_control: "Kojic acid"
-
-  - id: RARA
-    name: "Retinoic acid receptor alpha LBD"
-    pdb_id: "3KMR"
-    layer: viable_epidermis
-    cell_types: [keratinocyte]
-    process: retinoid_signalling
-    marker: null
-    reference_ligand: "REA"
-    site_center: null
-    site_residues: ["ARG276", "SER287", "PHE228", "LEU233", "MET272"]
-    positive_control: "All-trans retinoic acid"
-
-  - id: RARG
-    name: "Retinoic acid receptor gamma LBD"
-    pdb_id: "2LBD"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, fibroblast]
-    process: retinoid_signalling
-    marker: MMP1
-    reference_ligand: "REA"
-    site_center: null
-    site_residues: ["ARG278", "SER289", "LEU271", "MET272", "PHE230"]
-    positive_control: "All-trans retinoic acid"
-
-  - id: PPARG
-    name: "Peroxisome proliferator-activated receptor gamma LBD"
-    pdb_id: "2PRG"
-    layer: viable_epidermis
-    cell_types: [keratinocyte, sebocyte]
-    process: barrier_lipid_signalling
-    marker: IL6
-    reference_ligand: "BRL"
-    site_center: null
-    site_residues: ["HIS323", "HIS449", "TYR473", "SER289", "CYS285"]
-    positive_control: "Rosiglitazone"
-
-  - id: ELASTASE
-    name: "Human neutrophil elastase"
-    pdb_id: "1HNE"
-    layer: dermis_reticular
-    cell_types: [fibroblast, neutrophil]
-    process: ecm_elastin_degradation
-    marker: MMP1
-    reference_ligand: null
-    site_center: null
-    site_residues: ["HIS57", "ASP102", "SER195", "VAL190", "PHE192"]
-    positive_control: "Sivelestat"
-
-  - id: HYALURONIDASE
-    name: "Hyaluronidase (Hyal-1 / bee venom surrogate)"
-    pdb_id: "1FCV"
-    layer: dermis_papillary
-    cell_types: [fibroblast]
-    process: ecm_ha_turnover
-    marker: null
-    reference_ligand: null
-    site_center: null
-    site_residues: ["ASP111", "GLU113", "TYR55", "TRP301"]
-    positive_control: "Sodium aurothiomalate"
-
-# Layer-specific pharmacokinetic scaling used by skin_pharma.markers to convert an applied
-# surface concentration into a layer-effective concentration (C_eff). Values are transparent
-# modelling assumptions, not measured partition coefficients.
+- id: TNF_ALPHA
+  name: Tumour necrosis factor alpha
+  pdb_id: 2AZ5
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - macrophage
+  - langerhans_cell
+  process: inflammation_cytokine
+  marker: TNF_ALPHA
+  reference_ligand: '307'
+  site_center:
+  - -21.97
+  - 69.11
+  - 36.01
+  site_residues:
+  - TYR59
+  - TYR119
+  - LEU57
+  - GLY121
+  - TYR151
+  positive_control: SPD-304
+  pocket_tractability: cavity
+  tractability_note: The SPD-304 site of 2AZ5 is a genuine cavity at the dimer interface, so a box lined
+    by both chains is correct here, unlike the homodimer artefact seen at COX-2.
+- id: IL6
+  name: Interleukin-6
+  pdb_id: 1P9M
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - fibroblast
+  - macrophage
+  process: inflammation_cytokine
+  marker: IL6
+  reference_ligand: null
+  site_center:
+  - -39.18
+  - 173.57
+  - 48.97
+  site_residues:
+  - ARG179
+  - GLN175
+  - LEU178
+  - ARG182
+  positive_control: Quercetin
+  pocket_tractability: ppi_surface_patch
+  tractability_note: Interleukin-6 (1P9M) is an apo cytokine structure at 3.65 A with no deposited ligand.
+    The box rests on annotated interface residues; the same surface-patch caution applies, and this is
+    the lowest-resolution entry in the panel.
+- id: IL1B
+  name: Interleukin-1 beta
+  pdb_id: 2NVH
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - macrophage
+  process: inflammation_cytokine
+  marker: IL1B
+  reference_ligand: null
+  site_center:
+  - 36.78
+  - 24.93
+  - 68.58
+  site_residues:
+  - LYS103
+  - GLU105
+  - LEU134
+  - LYS93
+  positive_control: Dexamethasone
+  pocket_tractability: ppi_surface_patch
+  tractability_note: Interleukin-1beta (2NVH) has no small-molecule pocket. The annotated residues are
+    receptor-interface residues lying 15-17 A apart, so a grid box here covers a surface patch. Scores
+    against this target report surface complementarity and must not be read as inhibition.
+- id: IKKB
+  name: IkappaB kinase beta
+  pdb_id: 4KIK
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - macrophage
+  process: nfkb_signalling
+  marker: TNF_ALPHA
+  reference_ligand: 1S9
+  site_center:
+  - 49.66
+  - 32.02
+  - -62.33
+  site_residues:
+  - CYS99
+  - MET96
+  - GLU97
+  - ASP103
+  positive_control: TPCA-1
+  pocket_tractability: cavity
+- id: NLRP3
+  name: NLRP3 NACHT domain
+  pdb_id: 6NPY
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - macrophage
+  process: inflammasome
+  marker: IL1B
+  reference_ligand: ADP
+  site_center:
+  - 92.14
+  - 92.45
+  - 104.1
+  site_residues:
+  - ARG578
+  - ALA228
+  - TYR632
+  - PHE575
+  positive_control: MCC950
+  pocket_tractability: cavity
+  tractability_note: 6NPY is a 3.80 A structure. The box encloses the annotated inhibitor site, which
+    is ~16 A from the deposited ADP in the nucleotide pocket.
+- id: COX2
+  name: Cyclooxygenase-2 (PTGS2)
+  pdb_id: 5KIR
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - macrophage
+  process: eicosanoid_inflammation
+  marker: TNF_ALPHA
+  reference_ligand: ID8
+  site_center:
+  - 20.51
+  - 3.1
+  - 31.62
+  site_residues:
+  - ARG120
+  - TYR355
+  - SER530
+  - VAL523
+  positive_control: Celecoxib
+  pocket_tractability: cavity
+- id: KEAP1
+  name: Keap1 Kelch domain (Nrf2 activation axis)
+  pdb_id: 4L7B
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - fibroblast
+  process: oxidative_stress_nrf2
+  marker: ROS
+  reference_ligand: 1VV
+  site_center:
+  - 6.02
+  - -11.5
+  - -23.05
+  site_residues:
+  - ARG415
+  - ARG483
+  - SER508
+  - TYR334
+  - TYR572
+  positive_control: Sulforaphane
+  pocket_tractability: cavity
+- id: XO
+  name: Xanthine oxidase
+  pdb_id: 3NVY
+  layer: dermis_papillary
+  cell_types:
+  - fibroblast
+  - endothelial_cell
+  process: ros_generating_enzyme
+  marker: ROS
+  reference_ligand: TEI
+  site_center:
+  - 35.2
+  - 19.93
+  - 18.02
+  site_residues:
+  - GLU802
+  - ARG880
+  - PHE914
+  - THR1010
+  positive_control: Febuxostat
+  pocket_tractability: cavity
+- id: NOX4
+  name: NADPH oxidase 4 dehydrogenase domain (homology-ready)
+  pdb_id: O94832
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - fibroblast
+  process: ros_generating_enzyme
+  marker: ROS
+  reference_ligand: null
+  site_center: null
+  site_residues: []
+  positive_control: GKT137831
+  requires_homology_model: true
+  pocket_tractability: unknown
+  tractability_note: No experimental structure exists for the human protein; the panel records this as
+    a documented skip rather than supplying a homology model.
+- id: MMP1
+  name: Matrix metalloproteinase-1 (interstitial collagenase)
+  pdb_id: 966C
+  layer: dermis_papillary
+  cell_types:
+  - fibroblast
+  process: ecm_collagen_degradation
+  marker: MMP1
+  reference_ligand: null
+  site_center:
+  - 13.12
+  - -4.93
+  - 38.56
+  site_residues:
+  - HIS218
+  - HIS222
+  - HIS228
+  - GLU219
+  - ZN
+  positive_control: Epigallocatechin gallate
+  pocket_tractability: metal_chelate
+  tractability_note: Catalytic zinc ligated by His218/222/228; inhibitor recognition is dominated by chelation,
+    so the metal must survive receptor preparation.
+  required_cofactors:
+  - ZN
+- id: MMP3
+  name: Matrix metalloproteinase-3 (stromelysin-1)
+  pdb_id: 1CIZ
+  layer: dermis_papillary
+  cell_types:
+  - fibroblast
+  process: ecm_collagen_degradation
+  marker: MMP1
+  reference_ligand: null
+  site_center:
+  - 24.39
+  - 44.31
+  - -1.45
+  site_residues:
+  - HIS201
+  - HIS205
+  - HIS211
+  - GLU202
+  - ZN
+  positive_control: Batimastat
+  pocket_tractability: metal_chelate
+  tractability_note: Catalytic zinc ligated by His201/205/211. The stock panel omitted ZN, so preparation
+    stripped the metal that defines the active site.
+  required_cofactors:
+  - ZN
+- id: MMP9
+  name: Matrix metalloproteinase-9 (gelatinase B)
+  pdb_id: 4H82
+  layer: dermis_reticular
+  cell_types:
+  - fibroblast
+  - macrophage
+  process: ecm_collagen_degradation
+  marker: MMP1
+  reference_ligand: null
+  site_center:
+  - 2.14
+  - 1.45
+  - 23.13
+  site_residues:
+  - HIS401
+  - HIS405
+  - HIS411
+  - GLU402
+  - LEU188
+  - ZN
+  positive_control: Doxycycline
+  pocket_tractability: metal_chelate
+  tractability_note: Catalytic zinc ligated by His226/230/236 in 4H82's catalytic-domain numbering. The
+    panel's full-length His401/405/411 annotation matches nothing in the released entry, so the box is
+    placed on the zinc and the deposited inhibitor L29.
+  required_cofactors:
+  - ZN
+- id: TYROSINASE
+  name: Tyrosinase (Agaricus bisporus surrogate)
+  pdb_id: 2Y9X
+  layer: viable_epidermis
+  cell_types:
+  - melanocyte
+  process: pigmentation
+  marker: null
+  reference_ligand: TRO
+  site_center:
+  - -9.12
+  - -25.16
+  - -40.13
+  site_residues:
+  - HIS61
+  - HIS85
+  - HIS259
+  - HIS263
+  - HIS296
+  - CU
+  positive_control: Kojic acid
+  pocket_tractability: metal_chelate
+  tractability_note: Binuclear copper centre; CuA (His61/85/94) and CuB (His259/263/296) both line the
+    site and both must be retained.
+  required_cofactors:
+  - CU
+- id: RARA
+  name: Retinoic acid receptor alpha LBD
+  pdb_id: 3KMR
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  process: retinoid_signalling
+  marker: null
+  reference_ligand: REA
+  site_center:
+  - -2.5
+  - -6.92
+  - -9.15
+  site_residues:
+  - ARG276
+  - SER287
+  - PHE228
+  - LEU233
+  - MET272
+  positive_control: All-trans retinoic acid
+  pocket_tractability: cavity
+  tractability_note: Two of the five annotated residues are absent from 3KMR; the box encloses the other
+    three and lies 7.1 A from the deposited ligand.
+- id: RARG
+  name: Retinoic acid receptor gamma LBD
+  pdb_id: 2LBD
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - fibroblast
+  process: retinoid_signalling
+  marker: MMP1
+  reference_ligand: REA
+  site_center:
+  - 35.71
+  - 15.64
+  - 86.83
+  site_residues:
+  - ARG278
+  - SER289
+  - LEU271
+  - MET272
+  - PHE230
+  positive_control: All-trans retinoic acid
+  pocket_tractability: cavity
+- id: PPARG
+  name: Peroxisome proliferator-activated receptor gamma LBD
+  pdb_id: 2PRG
+  layer: viable_epidermis
+  cell_types:
+  - keratinocyte
+  - sebocyte
+  process: barrier_lipid_signalling
+  marker: IL6
+  reference_ligand: BRL
+  site_center:
+  - 55.86
+  - -32.4
+  - 21.3
+  site_residues:
+  - HIS323
+  - HIS449
+  - TYR473
+  - SER289
+  - CYS285
+  positive_control: Rosiglitazone
+  pocket_tractability: cavity
+- id: ELASTASE
+  name: Human neutrophil elastase
+  pdb_id: 1HNE
+  layer: dermis_reticular
+  cell_types:
+  - fibroblast
+  - neutrophil
+  process: ecm_elastin_degradation
+  marker: MMP1
+  reference_ligand: null
+  site_center:
+  - 41.37
+  - 8.98
+  - 54.38
+  site_residues:
+  - HIS57
+  - ASP102
+  - SER195
+  - VAL190
+  - PHE192
+  positive_control: Sivelestat
+  pocket_tractability: cavity
+- id: HYALURONIDASE
+  name: Hyaluronidase (Hyal-1 / bee venom surrogate)
+  pdb_id: 1FCV
+  layer: dermis_papillary
+  cell_types:
+  - fibroblast
+  process: ecm_ha_turnover
+  marker: null
+  reference_ligand: null
+  site_center:
+  - 1.36
+  - 32.71
+  - -3.87
+  site_residues:
+  - ASP111
+  - GLU113
+  - TYR55
+  - TRP301
+  positive_control: Sodium aurothiomalate
+  pocket_tractability: cavity
 layer_exposure:
-  stratum_corneum:   { depth_um: 20,   c_eff_fraction: 1.00 }
-  viable_epidermis:  { depth_um: 100,  c_eff_fraction: 0.25 }
-  dermis_papillary:  { depth_um: 300,  c_eff_fraction: 0.08 }
-  dermis_reticular:  { depth_um: 2000, c_eff_fraction: 0.02 }
-
-# Marker definitions for the surrogate response engine.
+  stratum_corneum:
+    depth_um: 20
+    c_eff_fraction: 1.0
+  viable_epidermis:
+    depth_um: 100
+    c_eff_fraction: 0.25
+  dermis_papillary:
+    depth_um: 300
+    c_eff_fraction: 0.08
+  dermis_reticular:
+    depth_um: 2000
+    c_eff_fraction: 0.02
 markers:
-  ROS:        { label: "Reactive oxygen species (DCFDA proxy)", direction: decrease, emax_percent: 80.0 }
-  TNF_ALPHA:  { label: "TNF-alpha release (ELISA proxy)",       direction: decrease, emax_percent: 85.0 }
-  IL6:        { label: "IL-6 release (ELISA proxy)",            direction: decrease, emax_percent: 85.0 }
-  IL1B:       { label: "IL-1beta release (ELISA proxy)",        direction: decrease, emax_percent: 80.0 }
-  MMP1:       { label: "MMP-1 secretion (ELISA proxy)",         direction: decrease, emax_percent: 75.0 }
+  ROS:
+    label: Reactive oxygen species (DCFDA proxy)
+    direction: decrease
+    emax_percent: 80.0
+  TNF_ALPHA:
+    label: TNF-alpha release (ELISA proxy)
+    direction: decrease
+    emax_percent: 85.0
+  IL6:
+    label: IL-6 release (ELISA proxy)
+    direction: decrease
+    emax_percent: 85.0
+  IL1B:
+    label: IL-1beta release (ELISA proxy)
+    direction: decrease
+    emax_percent: 80.0
+  MMP1:
+    label: MMP-1 secretion (ELISA proxy)
+    direction: decrease
+    emax_percent: 75.0
