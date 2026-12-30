@@ -148,6 +148,43 @@ class DockingEngine(ABC):
         return "unknown"
 
 
+#: AutoDock atom types are not element symbols. A PDBQT file written by Vina or Meeko types an
+#: aromatic carbon "A", an acceptor oxygen "OA", a donor-capable nitrogen "NA" and a polar
+#: hydrogen "HD". Passing those strings on as elements makes every oxygen in a real docked pose
+#: invisible to hydrogen-bond detection and every aromatic carbon invisible to hydrophobic
+#: contact detection, because neither matches "O" or "C". They are normalised here, at the only
+#: place PDBQT is parsed, so the rest of the package only ever sees real element symbols.
+_AUTODOCK_TYPE_TO_ELEMENT = {
+    "A": "C",    # aromatic carbon
+    "C": "C",
+    "NA": "N",   # nitrogen acceptor - not sodium, in a PDBQT context
+    "NS": "N",
+    "N": "N",
+    "OA": "O",   # oxygen acceptor
+    "OS": "O",
+    "O": "O",
+    "SA": "S",
+    "S": "S",
+    "HD": "H",   # polar hydrogen, donor
+    "HS": "H",
+    "H": "H",
+    "G0": "C",   # macrocycle ring-closure glue atoms carry no chemistry of their own
+    "G1": "C",
+    "G2": "C",
+    "G3": "C",
+    "CG0": "C",
+    "CG1": "C",
+    "CG2": "C",
+    "CG3": "C",
+}
+
+
+def autodock_type_to_element(raw: str) -> str:
+    """Map an AutoDock atom type to an element symbol, leaving real symbols untouched."""
+    token = raw.strip().upper()
+    return _AUTODOCK_TYPE_TO_ELEMENT.get(token, token)
+
+
 def poses_from_pdbqt(text: str) -> list[Pose]:
     """Parse Vina/Smina multi-model PDBQT output into poses."""
     poses: list[Pose] = []
@@ -176,7 +213,11 @@ def poses_from_pdbqt(text: str) -> list[Pose]:
         elif line.startswith(("ATOM", "HETATM")):
             try:
                 coords.append([float(line[30:38]), float(line[38:46]), float(line[46:54])])
-                elements.append((line[77:79].strip() or line[12:16].strip()[:1]).upper())
+                elements.append(
+                    autodock_type_to_element(
+                        line[77:79].strip() or line[12:16].strip()[:1]
+                    )
+                )
             except (ValueError, IndexError):
                 continue
         elif line.startswith("ENDMDL") and coords and score is not None:

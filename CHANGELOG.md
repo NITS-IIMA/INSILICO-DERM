@@ -10,6 +10,23 @@ that continuous integration, the test suite and the demo report run reproducibly
 external binary. **Demo output is not a scientific result** — see the warning at the top of the
 README.
 
+### Fixed
+
+Both of the following affected real docking engines only. The `mock` engine writes neither
+AutoDock atom types nor explicit hydrogens, so the test suite and the demo report could not
+expose them; they were found by auditing a real AutoDock Vina run against experimental
+structures, and both now have regression tests.
+
+- **AutoDock atom types are normalised to element symbols when parsing PDBQT.** A pose written by
+  Vina or Meeko types an aromatic carbon `A`, an acceptor oxygen `OA`, a donor nitrogen `NA` and
+  a polar hydrogen `HD`. Passing those tokens on as elements made every oxygen in a real docked
+  pose invisible to hydrogen-bond detection and every aromatic carbon invisible to hydrophobic
+  contact detection, since neither matches `O` or `C`.
+- **Hydrogens are excluded from the steric-clash test.** The 2.2 Å cutoff describes heavy atoms.
+  A donated hydrogen sits 1.8–2.2 Å from the acceptor it donates to, which is the hydrogen bond
+  itself; applying the heavy-atom cutoff to it reported roughly a third of genuine Vina poses as
+  clashing, every one of them because of a hydrogen bond behaving exactly as it should.
+
 ### Added
 
 - **Structure acquisition and preparation.** PDB and mmCIF parsing with an explicit water and
@@ -21,6 +38,15 @@ README.
   structure for every target in the skin panel from the RCSB PDB, reading method, resolution and
   R-free from the data API and locating each co-crystal ligand for grid-box placement. Downloads
   are cached. Targets without an experimental human structure are reported as explicit skips.
+- **Installation from PyPI.** `pip install insilico-derm` is sufficient to run the package: the
+  configuration files and a starter ingredient list are shipped inside the wheel, and
+  `insilico-derm demo-data` writes them into a working directory, so no repository checkout is
+  needed. Configuration paths resolve to the bundled copies when they are not present on disk, and
+  a file that is present always takes precedence over the bundled one. Releases are published
+  through PyPI Trusted Publishing, so no API token is stored anywhere.
+- **Browser demo.** `examples/insilico_derm_colab_demo.ipynb` runs the whole pipeline on Google
+  Colab against real RCSB structures with the real AutoDock Vina engine, and renders every table
+  and figure inline.
 - **Dependency bootstrap.** `insilico-derm install-deps` pip-installs Open Babel and Meeko as
   prebuilt wheels and downloads the official statically linked AutoDock Vina binary, validating it
   before use. `insilico-derm doctor` reports every dependency, what it is for, and the exact

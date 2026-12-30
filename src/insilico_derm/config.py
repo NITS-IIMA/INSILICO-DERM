@@ -12,6 +12,8 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from insilico_derm.resources import resolve_config
+
 
 class _Base(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
@@ -121,6 +123,8 @@ class MarkerConfig(_Base):
 
 class SkinPharmaConfig(_Base):
     enabled: bool = True
+    # Resolved through insilico_derm.resources at load time, so the bundled copy is used when
+    # the repository's configs/ directory is not present.
     targets_config: Path = Path("configs/skin_targets.yaml")
     surface_ph: float = Field(default=5.5, ge=0, le=14)
     viable_ph: float = Field(default=7.4, ge=0, le=14)
@@ -208,7 +212,10 @@ def load_config(path: str | Path | None = None, **overrides: Any) -> RunConfig:
     """
     raw: dict[str, Any] = {}
     if path is not None:
-        with Path(path).open("r", encoding="utf-8") as fh:
+        # resolve_config falls back to the copy inside the package, so `pip install
+        # insilico-derm` followed by `insilico-derm pipeline -c configs/default.yaml` works
+        # without a repository checkout.
+        with resolve_config(path).open("r", encoding="utf-8") as fh:
             raw = yaml.safe_load(fh) or {}
     for key, value in overrides.items():
         if value is None:
@@ -222,8 +229,12 @@ def load_config(path: str | Path | None = None, **overrides: Any) -> RunConfig:
 
 
 def load_yaml(path: str | Path) -> dict[str, Any]:
-    """Load an auxiliary YAML knowledge base (targets, safety alerts)."""
-    with Path(path).open("r", encoding="utf-8") as fh:
+    """Load an auxiliary YAML knowledge base (targets, safety alerts).
+
+    Every caller of the target panel and the safety alert library goes through here, so the
+    bundled-copy fallback is applied once rather than at each call site.
+    """
+    with resolve_config(path).open("r", encoding="utf-8") as fh:
         data = yaml.safe_load(fh)
     if not isinstance(data, dict):
         raise ValueError(f"{path} must contain a YAML mapping at the top level")

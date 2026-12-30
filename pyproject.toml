@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+# setuptools>=77 for the PEP 639 SPDX `license` expression used below.
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,14 +9,14 @@ version = "0.1.0"
 description = "Machine-learning-assisted in silico molecular docking, dermo-cosmetic skin-layer pharmacology, ADME/T and cosmetic safety profiling with automated statistical reporting."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
   { name = "Nitin B.", email = "agmpbl17.nitinb@iima.ac.in" },
 ]
 keywords = ["docking", "cheminformatics", "cosmetics", "dermatology", "ADMET", "safety"]
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
   "Intended Audience :: Science/Research",
   "Topic :: Scientific/Engineering :: Chemistry",
 ]
@@ -72,7 +73,7 @@ Changelog = "https://github.com/NITS-IIMA/INSILICO-DERM/blob/main/CHANGELOG.md"
 where = ["src"]
 
 [tool.setuptools.package-data]
-insilico_derm = ["py.typed"]
+insilico_derm = ["py.typed", "resources/*.yaml", "resources/*.csv"]
 
 [tool.ruff]
 line-length = 100

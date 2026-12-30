@@ -1,0 +1,97 @@
+# insilico-derm :: default run configuration (validated by insilico_derm.config.RunConfig)
+run:
+  name: demo-run
+  seed: 20251229
+  out_dir: reports/demo-run
+  n_jobs: 1
+
+prep:
+  remove_waters: true
+  keep_structural_waters: false      # set true to retain waters flagged as structural
+  keep_heteroatoms: []               # e.g. ["HEM", "ZN", "NAP"] cofactors to retain
+  remove_altloc: true
+  ph: 7.4                            # protonation pH for viable layers
+  add_polar_hydrogens: true
+  standardize_ligands: true
+  canonicalize_tautomer: false      # see chem.io.standardize_mol: canonicalisation rewrites enediols (ascorbates)
+  max_tautomers: 1
+
+gate:
+  apply_lipinski_gate: false         # false = annotate only, true = hard filter before docking
+  lipinski:
+    mw_max: 500.0
+    hbd_max: 5
+    hba_max: 10
+    clogp_max: 5.0
+    mr_min: 40.0
+    mr_max: 130.0
+    max_violations: 1
+  pains: true
+  brenk: false
+
+docking:
+  engine: mock                       # mock | vina | smina | gnina
+  binary: null                       # path to the engine binary; resolved from PATH if null
+  exhaustiveness: 8
+  num_modes: 9
+  energy_range: 3.0
+  cpu: 1
+  seed: 20251229
+  timeout_s: 900
+  box:
+    mode: ligand_centroid            # explicit | ligand_centroid | auto_pocket
+    size: [22.0, 22.0, 22.0]
+    padding: 4.0
+
+rescore:
+  enabled: true
+  model: gbr_ensemble                # gbr_ensemble | ridge_ensemble
+  n_estimators: 25
+  ensemble_size: 8
+  split: scaffold                    # scaffold | random
+  test_size: 0.25
+  val_size: 0.15
+  leakage_check: true
+
+redock:
+  enabled: false
+  rmsd_threshold: 2.0
+
+admet:
+  enabled: true
+  external_csv: null                 # optional importer for ADMETlab/pkCSM/ProTox batch exports
+
+skin_pharma:
+  enabled: true
+  targets_config: configs/skin_targets.yaml
+  surface_ph: 5.5
+  viable_ph: 7.4
+  applied_concentration_uM: 50.0     # formulation concentration at the skin surface
+  exposure_hours: 8.0
+  markers:
+    mode: surrogate                  # surrogate | calibrated
+    calibration_csv: null
+    hill_coefficient: 1.0
+    emax_percent: 85.0
+    dg_uncertainty_kcal: 1.5
+    n_monte_carlo: 2000
+
+safety:
+  enabled: true
+  alerts_config: configs/safety_alerts.yaml
+  uv_epsilon_csv: null               # optional experimental molar extinction coefficients
+  uv_epsilon_cutoff: 1000.0          # L mol^-1 cm^-1, ICH S10 / OECD TG 432 triage
+  quantum: false                     # enable xtb/psi4 adapter if installed
+
+stats:
+  alpha: 0.05
+  correction: fdr_bh                 # fdr_bh | bonferroni | holm | none
+  bootstrap_iterations: 2000
+  group_by: class                    # ligand metadata column used for group comparisons
+
+reports:
+  formats: [markdown, html, csv, json]
+  parquet: false
+  figures: true
+  figure_format: png
+  dpi: 200
