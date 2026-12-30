@@ -420,3 +420,26 @@ def test_quantum_frame_shape(small_ligands) -> None:
     frame = quantum_frame(small_ligands)
     assert len(frame) == len(small_ligands)
     assert np.isfinite(frame["dipole_moment_debye"]).all()
+
+
+@pytest.mark.parametrize(
+    ("smiles", "expected"),
+    [
+        ("O", 8),            # water
+        ("CCO", 20),         # ethanol
+        ("c1ccccc1", 30),    # benzene
+        ("CC(=O)[O-]", 24),  # acetate: the extra electron must be counted
+        ("C[NH3+]", 14),     # methylammonium: the missing electron must be counted
+    ],
+)
+def test_valence_electron_count_is_rdkit_version_independent(smiles, expected) -> None:
+    """RDKit only gained CalcNumValenceElectrons in later releases.
+
+    The count is computed from the periodic table instead, so a user on an older RDKit - the one
+    pip resolves on Python 3.10, for instance - gets the same answer rather than an AttributeError.
+    """
+    from insilico_derm.skin_pharma.quantum import _valence_electrons
+
+    mol = Chem.MolFromSmiles(smiles)
+    assert mol is not None
+    assert _valence_electrons(mol) == expected

@@ -526,8 +526,14 @@ def safety_alerts_heatmap(ctx: Mapping[str, Any], path: Path, dpi: int = 200) ->
         ("LLNA potency proxy", llna, "llna_potency_proxy"),
         ("Phototoxicity", photo, "phototoxicity_triggers"),
     ]
-    records = list(safety.to_dict("records"))
-    matrix = np.array([[fn(r) for r in records] for _, fn, _ in endpoints], dtype=float)
+    # to_dict gives dict[Hashable, Any]; the scorers take Mapping[str, Any], and every column
+    # name here is a string, so normalise the keys rather than widening the scorers.
+    records: list[dict[str, Any]] = [
+        {str(k): v for k, v in row.items()} for row in safety.to_dict("records")
+    ]
+    matrix = np.asarray(
+        [[float(fn(r)) for r in records] for _, fn, _ in endpoints], dtype=float
+    )
 
     fig, ax = plt.subplots(
         figsize=(max(6.0, 0.95 * len(records) + 2.6), 0.9 * len(endpoints) + 2.6)
