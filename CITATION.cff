@@ -1,0 +1,566 @@
+cff-version: 1.2.0
+title: "insilico-derm: In Silico Molecular Docking, Dermo-Cosmetic Skin-Layer Pharmacology and Cosmetic Safety Profiling"
+message: "If you use this software, please cite it using the metadata from this file."
+type: software
+authors:
+  - name: "Nitin B."
+    email: "agmpbl17.nitinb@iima.ac.in"
+    affiliation: "Indian Institute of Management Ahmedabad (IIMA)"
+    orcid: "https://orcid.org/0009-0009-2002-6746"
+version: 0.1.0
+date-released: 2026-12-30
+license: MIT
+repository-code: "https://github.com/NITS-IIMA/INSILICO-DERM"
+url: "https://github.com/NITS-IIMA/INSILICO-DERM"
+keywords:
+  - molecular docking
+  - skin permeation
+  - dermo-cosmetics
+  - ADMET
+  - skin sensitisation
+  - phototoxicity
+  - cheminformatics
+abstract: >-
+  insilico-derm is an open-source Python library and command-line tool for
+  in silico screening of cosmetic and dermatological actives. It covers receptor
+  and ligand preparation, physicochemical and drug-likeness gating, modular
+  molecular docking through AutoDock Vina, smina and GNINA adapters, optional
+  machine-learning rescoring with leakage audits and uncertainty estimates, and
+  a dermo-cosmetic layer that models penetration across the stratum corneum,
+  viable epidermis and dermis, predicts modulation of inflammatory and oxidative
+  markers from a Hill occupancy surrogate, and screens for irritation,
+  skin sensitisation and phototoxicity liabilities. Every run emits a
+  deterministic report bundle with tables, publication-ready figures and
+  assumption-checked statistics. All outputs are computational hypotheses for
+  research triage and are not a substitute for validated in vitro or in vivo
+  testing.
+references:
+  # --- Docking engines and scoring ---
+  - type: article
+    authors:
+      - family-names: Trott
+        given-names: Oleg
+      - family-names: Olson
+        given-names: Arthur J.
+    title: "AutoDock Vina: Improving the speed and accuracy of docking with a new scoring function, efficient optimization, and multithreading"
+    journal: "Journal of Computational Chemistry"
+    volume: 31
+    issue: 2
+    year: 2010
+    start: 455
+    end: 461
+    doi: 10.1002/jcc.21334
+  - type: article
+    authors:
+      - family-names: Eberhardt
+        given-names: Jerome
+      - family-names: Santos-Martins
+        given-names: Diogo
+      - family-names: Tillack
+        given-names: Andreas F.
+      - family-names: Forli
+        given-names: Stefano
+    title: "AutoDock Vina 1.2.0: New Docking Methods, Expanded Force Field, and Python Bindings"
+    journal: "Journal of Chemical Information and Modeling"
+    volume: 61
+    issue: 8
+    year: 2021
+    start: 3891
+    end: 3898
+    doi: 10.1021/acs.jcim.1c00203
+  - type: article
+    authors:
+      - family-names: Koes
+        given-names: David Ryan
+      - family-names: Baumgartner
+        given-names: Matthew P.
+      - family-names: Camacho
+        given-names: Carlos J.
+    title: "Lessons Learned in Empirical Scoring with smina from the CSAR 2011 Benchmarking Exercise"
+    journal: "Journal of Chemical Information and Modeling"
+    volume: 53
+    issue: 8
+    year: 2013
+    start: 1893
+    end: 1904
+    doi: 10.1021/ci300604z
+  - type: article
+    authors:
+      - family-names: McNutt
+        given-names: Andrew T.
+      - family-names: Francoeur
+        given-names: Paul
+      - family-names: Aggarwal
+        given-names: Rishal
+      - family-names: Masuda
+        given-names: Tomohide
+      - family-names: Meli
+        given-names: Rocco
+      - family-names: Ragoza
+        given-names: Matthew
+      - family-names: Sunseri
+        given-names: Jocelyn
+      - family-names: Koes
+        given-names: David Ryan
+    title: "GNINA 1.0: molecular docking with deep learning"
+    journal: "Journal of Cheminformatics"
+    volume: 13
+    year: 2021
+    start: 43
+    doi: 10.1186/s13321-021-00522-2
+  - type: article
+    authors:
+      - family-names: O'Boyle
+        given-names: Noel M.
+      - family-names: Banck
+        given-names: Michael
+      - family-names: James
+        given-names: Craig A.
+      - family-names: Morley
+        given-names: Chris
+      - family-names: Vandermeersch
+        given-names: Tim
+      - family-names: Hutchison
+        given-names: Geoffrey R.
+    title: "Open Babel: An open chemical toolbox"
+    journal: "Journal of Cheminformatics"
+    volume: 3
+    year: 2011
+    start: 33
+    doi: 10.1186/1758-2946-3-33
+  - type: article
+    authors:
+      - family-names: Salentin
+        given-names: Sebastian
+      - family-names: Schreiber
+        given-names: Sven
+      - family-names: Haupt
+        given-names: V. Joachim
+      - family-names: Adasme
+        given-names: Melissa F.
+      - family-names: Schroeder
+        given-names: Michael
+    title: "PLIP: fully automated protein-ligand interaction profiler"
+    journal: "Nucleic Acids Research"
+    volume: 43
+    issue: W1
+    year: 2015
+    start: W443
+    end: W447
+    doi: 10.1093/nar/gkv315
+  - type: article
+    authors:
+      - family-names: Burley
+        given-names: Stephen K.
+      - family-names: Bhikadiya
+        given-names: Charmi
+      - family-names: Bi
+        given-names: Chunxiao
+    title: "RCSB Protein Data Bank: powerful new tools for exploring 3D structures of biological macromolecules"
+    journal: "Nucleic Acids Research"
+    volume: 49
+    issue: D1
+    year: 2021
+    start: D437
+    end: D451
+    doi: 10.1093/nar/gkaa1038
+
+  # --- Skin permeation and the dermo-cosmetic layer ---
+  - type: article
+    authors:
+      - family-names: Potts
+        given-names: Russell O.
+      - family-names: Guy
+        given-names: Richard H.
+    title: "Predicting Skin Permeability"
+    journal: "Pharmaceutical Research"
+    volume: 9
+    issue: 5
+    year: 1992
+    start: 663
+    end: 669
+    doi: 10.1023/A:1015810312465
+  - type: article
+    authors:
+      - family-names: Cleek
+        given-names: Robert L.
+      - family-names: Bunge
+        given-names: Annette L.
+    title: "A New Method for Estimating Dermal Absorption from Chemical Exposure. 1. General Approach"
+    journal: "Pharmaceutical Research"
+    volume: 10
+    issue: 4
+    year: 1993
+    start: 497
+    end: 506
+    doi: 10.1023/A:1018981515480
+  - type: article
+    authors:
+      - family-names: Bos
+        given-names: Jan D.
+      - family-names: Meinardi
+        given-names: Marcus M. H. M.
+    title: "The 500 Dalton rule for the skin penetration of chemical compounds and drugs"
+    journal: "Experimental Dermatology"
+    volume: 9
+    issue: 3
+    year: 2000
+    start: 165
+    end: 169
+    doi: 10.1034/j.1600-0625.2000.009003165.x
+  - type: article
+    authors:
+      - family-names: Mitragotri
+        given-names: Samir
+    title: "Modeling skin permeability to hydrophilic and hydrophobic solutes based on four permeation pathways"
+    journal: "Journal of Controlled Release"
+    volume: 86
+    issue: 1
+    year: 2003
+    start: 69
+    end: 92
+    doi: 10.1016/S0168-3659(02)00321-8
+  - type: article
+    authors:
+      - family-names: Mitragotri
+        given-names: Samir
+      - family-names: Anissimov
+        given-names: Yuri G.
+      - family-names: Bunge
+        given-names: Annette L.
+      - family-names: Frasch
+        given-names: H. Frederick
+      - family-names: Guy
+        given-names: Richard H.
+      - family-names: Hadgraft
+        given-names: Jonathan
+      - family-names: Kasting
+        given-names: Gerald B.
+      - family-names: Lane
+        given-names: Majella E.
+      - family-names: Roberts
+        given-names: Michael S.
+    title: "Mathematical models of skin permeability: An overview"
+    journal: "International Journal of Pharmaceutics"
+    volume: 418
+    issue: 1
+    year: 2011
+    start: 115
+    end: 129
+    doi: 10.1016/j.ijpharm.2011.02.023
+
+  # --- Pharmacodynamic surrogate and affinity metrics ---
+  - type: article
+    authors:
+      - family-names: Hill
+        given-names: Archibald V.
+    title: "The possible effects of the aggregation of the molecules of haemoglobin on its dissociation curves"
+    journal: "The Journal of Physiology"
+    volume: 40
+    year: 1910
+    start: iv
+    end: vii
+    doi: 10.1113/jphysiol.1910.sp001386
+  - type: article
+    authors:
+      - family-names: Cheng
+        given-names: Yung-Chi
+      - family-names: Prusoff
+        given-names: William H.
+    title: "Relationship between the inhibition constant (Ki) and the concentration of inhibitor which causes 50 per cent inhibition (I50) of an enzymatic reaction"
+    journal: "Biochemical Pharmacology"
+    volume: 22
+    issue: 23
+    year: 1973
+    start: 3099
+    end: 3108
+    doi: 10.1016/0006-2952(73)90196-2
+  - type: article
+    authors:
+      - family-names: Hopkins
+        given-names: Andrew L.
+      - family-names: Keserü
+        given-names: György M.
+      - family-names: Leeson
+        given-names: Paul D.
+      - family-names: Rees
+        given-names: David C.
+      - family-names: Reynolds
+        given-names: Charles H.
+    title: "The role of ligand efficiency metrics in drug discovery"
+    journal: "Nature Reviews Drug Discovery"
+    volume: 13
+    year: 2014
+    start: 105
+    end: 121
+    doi: 10.1038/nrd4163
+  - type: article
+    authors:
+      - family-names: Bliss
+        given-names: C. I.
+    title: "The toxicity of poisons applied jointly"
+    journal: "Annals of Applied Biology"
+    volume: 26
+    issue: 3
+    year: 1939
+    start: 585
+    end: 615
+    doi: 10.1111/j.1744-7348.1939.tb06990.x
+
+  # --- Physicochemical gating and structural alerts ---
+  - type: article
+    authors:
+      - family-names: Lipinski
+        given-names: Christopher A.
+      - family-names: Lombardo
+        given-names: Franco
+      - family-names: Dominy
+        given-names: Beryl W.
+      - family-names: Feeney
+        given-names: Paul J.
+    title: "Experimental and computational approaches to estimate solubility and permeability in drug discovery and development settings"
+    journal: "Advanced Drug Delivery Reviews"
+    volume: 23
+    issue: 1-3
+    year: 1997
+    start: 3
+    end: 25
+    doi: 10.1016/S0169-409X(96)00423-1
+  - type: article
+    authors:
+      - family-names: Ghose
+        given-names: Arup K.
+      - family-names: Viswanadhan
+        given-names: Vellarkad N.
+      - family-names: Wendoloski
+        given-names: John J.
+    title: "A Knowledge-Based Approach in Designing Combinatorial or Medicinal Chemistry Libraries for Drug Discovery"
+    journal: "Journal of Combinatorial Chemistry"
+    volume: 1
+    issue: 1
+    year: 1999
+    start: 55
+    end: 68
+    doi: 10.1021/cc9800071
+  - type: article
+    authors:
+      - family-names: Baell
+        given-names: Jonathan B.
+      - family-names: Holloway
+        given-names: Georgina A.
+    title: "New Substructure Filters for Removal of Pan Assay Interference Compounds (PAINS) from Screening Libraries and for Their Exclusion in Bioassays"
+    journal: "Journal of Medicinal Chemistry"
+    volume: 53
+    issue: 7
+    year: 2010
+    start: 2719
+    end: 2740
+    doi: 10.1021/jm901137j
+  - type: article
+    authors:
+      - family-names: Brenk
+        given-names: Ruth
+      - family-names: Schipani
+        given-names: Alessandro
+      - family-names: James
+        given-names: Daniel
+      - family-names: Krasowski
+        given-names: Agata
+      - family-names: Gilbert
+        given-names: Ian Hugh
+      - family-names: Frearson
+        given-names: Julie
+      - family-names: Wyatt
+        given-names: Paul Graham
+    title: "Lessons Learnt from Assembling Screening Libraries for Drug Discovery for Neglected Diseases"
+    journal: "ChemMedChem"
+    volume: 3
+    issue: 3
+    year: 2008
+    start: 435
+    end: 444
+    doi: 10.1002/cmdc.200700139
+
+  # --- Skin sensitisation, irritation and phototoxicity ---
+  - type: article
+    authors:
+      - family-names: Gerberick
+        given-names: G. Frank
+      - family-names: Vassallo
+        given-names: John D.
+      - family-names: Bailey
+        given-names: Rachel E.
+      - family-names: Chaney
+        given-names: Joel G.
+      - family-names: Morrall
+        given-names: Stephen W.
+      - family-names: Lepoittevin
+        given-names: Jean-Pierre
+    title: "Development of a Peptide Reactivity Assay for Screening Contact Allergens"
+    journal: "Toxicological Sciences"
+    volume: 81
+    issue: 2
+    year: 2004
+    start: 332
+    end: 343
+    doi: 10.1093/toxsci/kfh213
+  - type: article
+    authors:
+      - family-names: Aptula
+        given-names: Aynur O.
+      - family-names: Roberts
+        given-names: David W.
+    title: "Mechanistic Applicability Domains for Nonanimal-Based Prediction of Toxicological End Points: General Principles and Application to Reactive Toxicity"
+    journal: "Chemical Research in Toxicology"
+    volume: 19
+    issue: 8
+    year: 2006
+    start: 1097
+    end: 1105
+    doi: 10.1021/tx0601004
+  - type: article
+    authors:
+      - family-names: Gerberick
+        given-names: G. Frank
+      - family-names: Ryan
+        given-names: Cindy A.
+      - family-names: Kern
+        given-names: Petra S.
+      - family-names: Schlatter
+        given-names: Harald
+      - family-names: Dearman
+        given-names: Rebecca J.
+      - family-names: Kimber
+        given-names: Ian
+      - family-names: Patlewicz
+        given-names: Grace Y.
+      - family-names: Basketter
+        given-names: David A.
+    title: "Compilation of Historical Local Lymph Node Data for Evaluation of Skin Sensitization Alternative Methods"
+    journal: "Dermatitis"
+    volume: 16
+    issue: 4
+    year: 2005
+    start: 157
+    end: 202
+    doi: 10.2310/6620.2005.05040
+  - type: article
+    authors:
+      - family-names: OECD
+    title: "Test No. 442C: In Chemico Skin Sensitisation - Assays addressing the Adverse Outcome Pathway key event on covalent binding to proteins"
+    journal: "OECD Guidelines for the Testing of Chemicals, Section 4"
+    year: 2024
+    doi: 10.1787/9789264229709-en
+  - type: article
+    authors:
+      - family-names: OECD
+    title: "Test No. 439: In Vitro Skin Irritation - Reconstructed Human Epidermis Test Method"
+    journal: "OECD Guidelines for the Testing of Chemicals, Section 4"
+    year: 2021
+    doi: 10.1787/9789264242845-en
+  - type: article
+    authors:
+      - family-names: OECD
+    title: "Test No. 432: In Vitro 3T3 NRU Phototoxicity Test"
+    journal: "OECD Guidelines for the Testing of Chemicals, Section 4"
+    year: 2019
+    doi: 10.1787/9789264071162-en
+  - type: article
+    authors:
+      - family-names: Henry
+        given-names: Brian
+      - family-names: Foti
+        given-names: Carlotta
+      - family-names: Alsante
+        given-names: Karen
+    title: "Can light absorption and photostability data be used to assess the photosafety risks in patients for a new drug molecule?"
+    journal: "Journal of Photochemistry and Photobiology B: Biology"
+    volume: 96
+    issue: 1
+    year: 2009
+    start: 57
+    end: 62
+    doi: 10.1016/j.jphotobiol.2009.04.005
+
+  # --- Statistics and machine learning ---
+  - type: article
+    authors:
+      - family-names: Benjamini
+        given-names: Yoav
+      - family-names: Hochberg
+        given-names: Yosef
+    title: "Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing"
+    journal: "Journal of the Royal Statistical Society: Series B (Methodological)"
+    volume: 57
+    issue: 1
+    year: 1995
+    start: 289
+    end: 300
+    doi: 10.1111/j.2517-6161.1995.tb02031.x
+  - type: article
+    authors:
+      - family-names: Shapiro
+        given-names: S. S.
+      - family-names: Wilk
+        given-names: M. B.
+    title: "An analysis of variance test for normality (complete samples)"
+    journal: Biometrika
+    volume: 52
+    issue: 3-4
+    year: 1965
+    start: 591
+    end: 611
+    doi: 10.1093/biomet/52.3-4.591
+  - type: article
+    authors:
+      - family-names: Lin
+        given-names: Lawrence I-Kuei
+    title: "A Concordance Correlation Coefficient to Evaluate Reproducibility"
+    journal: Biometrics
+    volume: 45
+    issue: 1
+    year: 1989
+    start: 255
+    end: 268
+    doi: 10.2307/2532051
+  - type: article
+    authors:
+      - family-names: Bemis
+        given-names: Guy W.
+      - family-names: Murcko
+        given-names: Mark A.
+    title: "The Properties of Known Drugs. 1. Molecular Frameworks"
+    journal: "Journal of Medicinal Chemistry"
+    volume: 39
+    issue: 15
+    year: 1996
+    start: 2887
+    end: 2893
+    doi: 10.1021/jm9602928
+  - type: article
+    authors:
+      - family-names: Lakshminarayanan
+        given-names: Balaji
+      - family-names: Pritzel
+        given-names: Alexander
+      - family-names: Blundell
+        given-names: Charles
+    title: "Simple and Scalable Predictive Uncertainty Estimation using Deep Ensembles"
+    journal: "Advances in Neural Information Processing Systems"
+    volume: 30
+    year: 2017
+    url: "https://papers.nips.cc/paper/2017/hash/9ef2ed4b7fd2c810847ffa5fa85bce38-Abstract.html"
+  - type: software
+    authors:
+      - name: "RDKit Contributors"
+    title: "RDKit: Open-source cheminformatics"
+    url: "https://www.rdkit.org/"
+  - type: software
+    authors:
+      - family-names: Seabold
+        given-names: Skipper
+      - family-names: Perktold
+        given-names: Josef
+    title: "statsmodels: Econometric and statistical modeling with Python"
+    year: 2010
+    url: "https://www.statsmodels.org/"

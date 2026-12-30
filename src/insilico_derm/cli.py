@@ -32,7 +32,8 @@ app = typer.Typer(
     add_completion=False,
     no_args_is_help=True,
     help=(
-        "AI-assisted in silico docking, dermo-cosmetic skin-layer pharmacology, "
+        "Machine-learning-assisted in silico docking, dermo-cosmetic skin-layer "
+        "pharmacology, "
         "ADME/T and cosmetic safety profiling with automated statistical reporting."
     ),
 )

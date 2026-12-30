@@ -1,7 +1,18 @@
 # insilico-derm
 
-**AI-assisted *in silico* molecular docking, dermo-cosmetic skin-layer pharmacology, ADME/T &
-cosmetic safety profiling, with automated statistical reporting.**
+**Machine-learning-assisted *in silico* molecular docking, dermo-cosmetic skin-layer pharmacology,
+ADME/T & cosmetic safety profiling, with automated statistical reporting.**
+
+[![CI](https://github.com/NITS-IIMA/INSILICO-DERM/actions/workflows/ci.yml/badge.svg)](https://github.com/NITS-IIMA/INSILICO-DERM/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Tests](https://img.shields.io/badge/tests-215%20passing-brightgreen.svg)](tests/)
+[![Version](https://img.shields.io/badge/version-0.1.0-informational.svg)](CHANGELOG.md)
+[![Code style: PEP 8](https://img.shields.io/badge/code%20style-PEP%208-333333.svg)](https://peps.python.org/pep-0008/)
+
+**Topics:** `molecular-docking` · `autodock-vina` · `cheminformatics` · `rdkit` ·
+`skin-permeation` · `potts-guy` · `dermo-cosmetics` · `admet` · `skin-sensitisation` ·
+`phototoxicity` · `oecd-test-guidelines` · `python`
 
 A reproducible, config-driven Python package for screening natural products, small molecules and
 cosmetic/dermatological actives against single or multiple targets — and, uniquely, for mapping
@@ -31,7 +42,7 @@ markers.
 ```
 insilico-derm/
 ├── pyproject.toml                  # PEP 621 metadata; extras: docking, ml, reports, quantum, dev
-├── README.md  CONTRIBUTING.md  LICENSE  .gitignore
+├── README.md  CHANGELOG.md  CITATION.cff  CONTRIBUTING.md  LICENSE  MANIFEST.in  .gitignore
 ├── .github/workflows/ci.yml        # ruff + mypy + pytest (3.10-3.12) + end-to-end demo report
 ├── configs/
 │   ├── default.yaml                # the whole run, validated by pydantic
@@ -77,7 +88,7 @@ insilico-derm/
 │   ├── pipeline.py                 # prep -> dock -> rescore -> admet -> skin -> safety -> report
 │   ├── deps.py                     # dependency discovery + Vina/Open Babel bootstrapping
 │   └── cli.py                      # typer CLI: 11 subcommands
-└── tests/                          # 141 tests, no network, no external binaries
+└── tests/                          # 215 tests, no network, no external binaries
 ```
 
 ### Design rationale
@@ -105,26 +116,43 @@ insilico-derm/
 
 ## Installation
 
-### One command, everything included
+**Requirements:** Python 3.10 or newer, and about 500 MB of disk for the dependencies. A C++
+compiler is *not* needed — every binary component is installed prebuilt. Linux, macOS and Windows
+are all supported, with one caveat noted below.
+
+### Step 1 — Get the code and create an environment
 
 ```bash
-git clone https://github.com/NITS-IIMA/insilico-derm.git
-cd insilico-derm
-python -m venv .venv && source .venv/bin/activate
+git clone https://github.com/NITS-IIMA/INSILICO-DERM.git
+cd INSILICO-DERM
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[all]"
 
-insilico-derm install-deps     # AutoDock Vina + Open Babel + Meeko
-insilico-derm fetch-receptors --out data/receptors   # 17 real PDB structures
-insilico-derm doctor           # confirm everything is in place
 ```
 
-That is the whole setup. `install-deps` pip-installs Open Babel and Meeko as prebuilt wheels and
-downloads the official statically linked AutoDock Vina binary into `~/.insilico-derm/bin`, which
-the pipeline finds without you touching `PATH`. `fetch-receptors` downloads and prepares a real
-receptor for every target in the skin panel. `doctor` prints what is present, what is missing,
-what each one is for, and the exact command that installs it.
+That installs the Python side: RDKit, the scientific stack, the reporting and machine-learning
+extras, and the `insilico-derm` command. Extras can be selected individually — `docking`
+(Open Babel, Meeko, structure helpers), `ml` (scikit-learn rescoring, AUROC and PR-AUC),
+`reports` (SciPy, statsmodels, matplotlib, seaborn, Jinja2, PyArrow), `quantum`, `dev` — but
+`[all]` is what the quickstart assumes. The core package alone needs only NumPy, pandas, pydantic,
+PyYAML, Typer and RDKit.
 
-### Alternative: conda, which covers every platform
+### Step 2 — Install the docking binaries
+
+```bash
+insilico-derm install-deps
+```
+
+This pip-installs Open Babel and Meeko as prebuilt wheels, then downloads the official statically
+linked AutoDock Vina binary into `~/.insilico-derm/bin` and verifies that it runs before keeping
+it. The pipeline looks in that directory as well as on `PATH`, so nothing needs adding to your
+shell profile. If you prefer it on `PATH` anyway, the command prints the line to add.
+
+**On Windows or Apple Silicon, use conda instead for this step.** The Scripps CCSB publishes a
+static Vina binary only for Linux and Intel macOS, and the `vina` package on PyPI is a source
+distribution needing Boost and a C++ toolchain, so `pip install vina` fails on a clean machine.
+conda-forge builds both Vina and Open Babel for every platform:
 
 ```bash
 conda env create -f environment.yml
@@ -132,10 +160,55 @@ conda activate insilico-derm
 pip install -e .
 ```
 
-Use this on Windows or Apple Silicon: `install-deps` downloads a static Vina binary, and the
-Scripps CCSB publishes one only for Linux and Intel macOS. conda-forge builds Vina and Open Babel
-for all platforms, so `environment.yml` is the universal route. `doctor` tells you which applies
-to your machine rather than making you guess.
+### Step 3 — Download the receptor structures
+
+```bash
+insilico-derm fetch-receptors --out data/receptors
+```
+
+This retrieves and prepares a real structure for every target in the skin panel from the RCSB
+Protein Data Bank — 17 of the 18, since NOX4 has no experimental structure for the human protein
+and is reported as an explicit skip. Downloads are cached, so running it again costs nothing.
+Add `-t KEAP1,MMP9` to fetch only selected targets.
+
+### Step 4 — Check the installation
+
+```bash
+insilico-derm doctor
+```
+
+Every dependency is listed with its version, what it is for, and — for anything missing — the
+exact command that installs it. A clean result looks like this:
+
+```
+  [ok] rdkit            2026.9.3
+  [ok] vina             AutoDock Vina v1.2.7
+  [ok] obabel           Open Babel 3.1.0
+  [--] gnina
+       CNN-rescoring docking engine
+       install: see https://github.com/gnina/gnina
+```
+
+`[ok]` is installed, `[!!]` is a missing requirement, `[--]` is a missing optional component.
+GNINA is the one thing left manual: it is a large per-release CUDA-capable binary, and guessing a
+build for your GPU would be worse than pointing you at the project's own instructions.
+
+### Step 5 — Confirm it works
+
+```bash
+pytest -q                               # 215 tests, no network, no binaries needed
+./examples/run_demo.sh                  # full demo bundle on the mock engine
+```
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+| --- | --- |
+| `DockingError: vina binary not found` | Run `insilico-derm install-deps`, then `insilico-derm doctor` to confirm. |
+| `pip install vina` fails on Boost headers | Expected — Vina is not pip-installable. Use `install-deps` or conda-forge. |
+| `fetch-receptors` cannot reach the PDB | `files.rcsb.org` and `data.rcsb.org` must be reachable. Behind a firewall, download the entries manually and place them as `<TARGET_ID>.pdb`. |
+| Scores look implausible and say `MOCK_DRY_RUN` | The mock engine is still selected. Pass `--engine vina`. |
+| `ImportError: ... needs the 'ml' extra` | `pip install -e ".[ml]"`, or `".[all]"`. |
 
 ### What cannot be automated, and why
 
@@ -419,24 +492,154 @@ pip install -e ".[all]"
 ruff check src tests scripts && mypy && pytest -q
 ```
 
-141 tests, no network, no external binaries. CI runs lint, types, tests on Python 3.10–3.12, and a
+215 tests, no network, no external binaries. CI runs lint, types, tests on Python 3.10–3.12, and a
 full end-to-end demo report whose artefacts are asserted and uploaded.
 
-## Citation
+## How to cite
+
+If this software contributes to work you publish, please cite it using the metadata in
+[`CITATION.cff`](CITATION.cff):
 
 ```bibtex
-@software{insilico_derm,
-  title  = {insilico-derm: AI-assisted in silico docking and dermo-cosmetic skin-layer pharmacology},
-  year   = {2026},
-  url    = {https://github.com/NITS-IIMA/insilico-derm},
-  note   = {MIT License}
+@software{insilico_derm_2026,
+  author  = {Nitin B.},
+  title   = {insilico-derm: In Silico Molecular Docking, Dermo-Cosmetic Skin-Layer
+             Pharmacology and Cosmetic Safety Profiling},
+  version = {0.1.0},
+  year    = {2026},
+  url     = {https://github.com/NITS-IIMA/INSILICO-DERM},
+  note    = {MIT License}
 }
 ```
 
-Please also cite the methods you relied on: AutoDock Vina (Trott & Olson 2010; Eberhardt et al.
-2021), GNINA (McNutt et al. 2021), RDKit, Potts & Guy (1992), Bos & Meinardi (2000),
-Baell & Holloway (2010) for PAINS, and the relevant OECD test guidelines.
+Please also cite the underlying methods you relied on. `CITATION.cff` carries the full structured
+list with DOIs; the references below are grouped by the part of the pipeline that implements them.
+
+### References
+
+**Docking, scoring and interaction analysis**
+
+1. Trott, O. & Olson, A. J. (2010). AutoDock Vina: improving the speed and accuracy of docking
+   with a new scoring function, efficient optimization, and multithreading. *J. Comput. Chem.*
+   **31**(2), 455–461. [doi:10.1002/jcc.21334](https://doi.org/10.1002/jcc.21334)
+2. Eberhardt, J., Santos-Martins, D., Tillack, A. F. & Forli, S. (2021). AutoDock Vina 1.2.0: new
+   docking methods, expanded force field, and Python bindings. *J. Chem. Inf. Model.* **61**(8),
+   3891–3898. [doi:10.1021/acs.jcim.1c00203](https://doi.org/10.1021/acs.jcim.1c00203)
+3. Koes, D. R., Baumgartner, M. P. & Camacho, C. J. (2013). Lessons learned in empirical scoring
+   with smina from the CSAR 2011 benchmarking exercise. *J. Chem. Inf. Model.* **53**(8),
+   1893–1904. [doi:10.1021/ci300604z](https://doi.org/10.1021/ci300604z)
+4. McNutt, A. T. *et al.* (2021). GNINA 1.0: molecular docking with deep learning.
+   *J. Cheminform.* **13**, 43.
+   [doi:10.1186/s13321-021-00522-2](https://doi.org/10.1186/s13321-021-00522-2)
+5. O'Boyle, N. M. *et al.* (2011). Open Babel: an open chemical toolbox. *J. Cheminform.* **3**,
+   33. [doi:10.1186/1758-2946-3-33](https://doi.org/10.1186/1758-2946-3-33)
+6. Salentin, S. *et al.* (2015). PLIP: fully automated protein–ligand interaction profiler.
+   *Nucleic Acids Res.* **43**(W1), W443–W447.
+   [doi:10.1093/nar/gkv315](https://doi.org/10.1093/nar/gkv315) — the geometric cut-offs used in
+   `docking/interactions.py`.
+7. Burley, S. K. *et al.* (2021). RCSB Protein Data Bank. *Nucleic Acids Res.* **49**(D1),
+   D437–D451. [doi:10.1093/nar/gkaa1038](https://doi.org/10.1093/nar/gkaa1038) — the source used
+   by `fetch-receptors`.
+
+**Skin permeation and the dermo-cosmetic layer**
+
+8. Potts, R. O. & Guy, R. H. (1992). Predicting skin permeability. *Pharm. Res.* **9**(5),
+   663–669. [doi:10.1023/A:1015810312465](https://doi.org/10.1023/A:1015810312465) — the
+   log K_p correlation in `skin_pharma/penetration.py`.
+9. Cleek, R. L. & Bunge, A. L. (1993). A new method for estimating dermal absorption from chemical
+   exposure. *Pharm. Res.* **10**(4), 497–506.
+   [doi:10.1023/A:1018981515480](https://doi.org/10.1023/A:1018981515480) — the
+   stratum-corneum partition coefficient used in the lag-time proxy.
+10. Bos, J. D. & Meinardi, M. M. H. M. (2000). The 500 Dalton rule for the skin penetration of
+    chemical compounds and drugs. *Exp. Dermatol.* **9**(3), 165–169.
+    [doi:10.1034/j.1600-0625.2000.009003165.x](https://doi.org/10.1034/j.1600-0625.2000.009003165.x)
+11. Mitragotri, S. (2003). Modeling skin permeability to hydrophilic and hydrophobic solutes based
+    on four permeation pathways. *J. Control. Release* **86**(1), 69–92.
+    [doi:10.1016/S0168-3659(02)00321-8](https://doi.org/10.1016/S0168-3659(02)00321-8)
+12. Mitragotri, S. *et al.* (2011). Mathematical models of skin permeability: an overview.
+    *Int. J. Pharm.* **418**(1), 115–129.
+    [doi:10.1016/j.ijpharm.2011.02.023](https://doi.org/10.1016/j.ijpharm.2011.02.023)
+
+**Pharmacodynamic surrogate and affinity metrics**
+
+13. Hill, A. V. (1910). The possible effects of the aggregation of the molecules of haemoglobin on
+    its dissociation curves. *J. Physiol.* **40**, iv–vii.
+    [doi:10.1113/jphysiol.1910.sp001386](https://doi.org/10.1113/jphysiol.1910.sp001386) — the
+    occupancy model in `skin_pharma/markers.py`.
+14. Cheng, Y.-C. & Prusoff, W. H. (1973). Relationship between the inhibition constant and the
+    concentration of inhibitor which causes 50 per cent inhibition. *Biochem. Pharmacol.*
+    **22**(23), 3099–3108.
+    [doi:10.1016/0006-2952(73)90196-2](https://doi.org/10.1016/0006-2952%2873%2990196-2)
+15. Hopkins, A. L. *et al.* (2014). The role of ligand efficiency metrics in drug discovery.
+    *Nat. Rev. Drug Discov.* **13**, 105–121.
+    [doi:10.1038/nrd4163](https://doi.org/10.1038/nrd4163)
+16. Bliss, C. I. (1939). The toxicity of poisons applied jointly. *Ann. Appl. Biol.* **26**(3),
+    585–615. [doi:10.1111/j.1744-7348.1939.tb06990.x](https://doi.org/10.1111/j.1744-7348.1939.tb06990.x)
+    — the independent-action combination rule for multi-target occupancy.
+
+**Physicochemical gating and structural alerts**
+
+17. Lipinski, C. A. *et al.* (1997). Experimental and computational approaches to estimate
+    solubility and permeability. *Adv. Drug Deliv. Rev.* **23**(1–3), 3–25.
+    [doi:10.1016/S0169-409X(96)00423-1](https://doi.org/10.1016/S0169-409X%2896%2900423-1)
+18. Ghose, A. K., Viswanadhan, V. N. & Wendoloski, J. J. (1999). A knowledge-based approach in
+    designing combinatorial or medicinal chemistry libraries. *J. Comb. Chem.* **1**(1), 55–68.
+    [doi:10.1021/cc9800071](https://doi.org/10.1021/cc9800071) — the molar-refractivity window.
+19. Baell, J. B. & Holloway, G. A. (2010). New substructure filters for removal of pan assay
+    interference compounds (PAINS). *J. Med. Chem.* **53**(7), 2719–2740.
+    [doi:10.1021/jm901137j](https://doi.org/10.1021/jm901137j)
+20. Brenk, R. *et al.* (2008). Lessons learnt from assembling screening libraries for drug
+    discovery for neglected diseases. *ChemMedChem* **3**(3), 435–444.
+    [doi:10.1002/cmdc.200700139](https://doi.org/10.1002/cmdc.200700139)
+
+**Skin sensitisation, irritation and phototoxicity**
+
+21. Gerberick, G. F. *et al.* (2004). Development of a peptide reactivity assay for screening
+    contact allergens. *Toxicol. Sci.* **81**(2), 332–343.
+    [doi:10.1093/toxsci/kfh213](https://doi.org/10.1093/toxsci/kfh213) — the DPRA basis for the
+    electrophilic domains in `configs/safety_alerts.yaml`.
+22. Aptula, A. O. & Roberts, D. W. (2006). Mechanistic applicability domains for non-animal-based
+    prediction of toxicological end points. *Chem. Res. Toxicol.* **19**(8), 1097–1105.
+    [doi:10.1021/tx0601004](https://doi.org/10.1021/tx0601004) — the four mechanistic domains.
+23. Gerberick, G. F. *et al.* (2005). Compilation of historical local lymph node data for
+    evaluation of skin sensitization alternative methods. *Dermatitis* **16**(4), 157–202.
+    [doi:10.2310/6620.2005.05040](https://doi.org/10.2310/6620.2005.05040) — the EC3 potency
+    bands.
+24. Henry, B., Foti, C. & Alsante, K. (2009). Can light absorption and photostability data be used
+    to assess the photosafety risks in patients for a new drug molecule?
+    *J. Photochem. Photobiol. B* **96**(1), 57–62.
+    [doi:10.1016/j.jphotobiol.2009.04.005](https://doi.org/10.1016/j.jphotobiol.2009.04.005) —
+    the ε ≥ 1000 L·mol⁻¹·cm⁻¹ triage threshold.
+25. OECD (2024). *Test No. 442C: In Chemico Skin Sensitisation.* OECD Publishing.
+    [doi:10.1787/9789264229709-en](https://doi.org/10.1787/9789264229709-en)
+26. OECD (2021). *Test No. 439: In Vitro Skin Irritation — Reconstructed Human Epidermis Test
+    Method.* OECD Publishing.
+    [doi:10.1787/9789264242845-en](https://doi.org/10.1787/9789264242845-en)
+27. OECD (2019). *Test No. 432: In Vitro 3T3 NRU Phototoxicity Test.* OECD Publishing.
+    [doi:10.1787/9789264071162-en](https://doi.org/10.1787/9789264071162-en)
+
+**Statistics and machine learning**
+
+28. Benjamini, Y. & Hochberg, Y. (1995). Controlling the false discovery rate. *J. R. Stat. Soc. B*
+    **57**(1), 289–300.
+    [doi:10.1111/j.2517-6161.1995.tb02031.x](https://doi.org/10.1111/j.2517-6161.1995.tb02031.x)
+29. Shapiro, S. S. & Wilk, M. B. (1965). An analysis of variance test for normality.
+    *Biometrika* **52**(3–4), 591–611.
+    [doi:10.1093/biomet/52.3-4.591](https://doi.org/10.1093/biomet/52.3-4.591) — the normality
+    check that selects parametric or non-parametric tests.
+30. Lin, L. I-K. (1989). A concordance correlation coefficient to evaluate reproducibility.
+    *Biometrics* **45**(1), 255–268. [doi:10.2307/2532051](https://doi.org/10.2307/2532051)
+31. Bemis, G. W. & Murcko, M. A. (1996). The properties of known drugs. 1. Molecular frameworks.
+    *J. Med. Chem.* **39**(15), 2887–2893.
+    [doi:10.1021/jm9602928](https://doi.org/10.1021/jm9602928) — the scaffold split used to
+    prevent leakage in ML rescoring.
+32. Lakshminarayanan, B., Pritzel, A. & Blundell, C. (2017). Simple and scalable predictive
+    uncertainty estimation using deep ensembles. *NeurIPS* **30**. — the ensemble uncertainty
+    approach in `ml/rescore.py`.
+33. RDKit: open-source cheminformatics. <https://www.rdkit.org/>
+34. Seabold, S. & Perktold, J. (2010). statsmodels: econometric and statistical modeling with
+    Python. <https://www.statsmodels.org/>
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE). Copyright (c) 2026 Nitin B. (IIMA).
