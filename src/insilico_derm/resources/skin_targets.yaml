@@ -1,0 +1,244 @@
+# Curated dermo-cosmetic target panel, mapped skin layer -> cell type -> biological process.
+# PDB IDs are literature-standard starting structures; ALWAYS re-validate resolution,
+# missing residues and the co-crystallised ligand before production use.
+meta:
+  version: "0.1.0"
+  temperature_k: 298.15
+  notes: >
+    Binding sites are given as explicit grid centres where a widely used site is documented,
+    otherwise set box.mode=ligand_centroid and supply the co-crystallised ligand residue name.
+
+targets:
+  - id: TNF_ALPHA
+    name: "Tumour necrosis factor alpha"
+    pdb_id: "2AZ5"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, macrophage, langerhans_cell]
+    process: inflammation_cytokine
+    marker: TNF_ALPHA
+    reference_ligand: "307"
+    site_center: [-19.5, 74.5, 33.6]
+    site_residues: ["TYR59", "TYR119", "LEU57", "GLY121", "TYR151"]
+    positive_control: "SPD-304"
+
+  - id: IL6
+    name: "Interleukin-6"
+    pdb_id: "1P9M"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, fibroblast, macrophage]
+    process: inflammation_cytokine
+    marker: IL6
+    reference_ligand: null
+    site_center: null
+    site_residues: ["ARG179", "GLN175", "LEU178", "ARG182"]
+    positive_control: "Quercetin"
+
+  - id: IL1B
+    name: "Interleukin-1 beta"
+    pdb_id: "2NVH"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, macrophage]
+    process: inflammation_cytokine
+    marker: IL1B
+    reference_ligand: null
+    site_center: null
+    site_residues: ["LYS103", "GLU105", "LEU134", "LYS93"]
+    positive_control: "Dexamethasone"
+
+  - id: IKKB
+    name: "IkappaB kinase beta"
+    pdb_id: "4KIK"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, macrophage]
+    process: nfkb_signalling
+    marker: TNF_ALPHA
+    reference_ligand: "1S9"
+    site_center: null
+    site_residues: ["CYS99", "MET96", "GLU97", "ASP103"]
+    positive_control: "TPCA-1"
+
+  - id: NLRP3
+    name: "NLRP3 NACHT domain"
+    pdb_id: "6NPY"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, macrophage]
+    process: inflammasome
+    marker: IL1B
+    reference_ligand: "ADP"
+    site_center: null
+    site_residues: ["ARG578", "ALA228", "TYR632", "PHE575"]
+    positive_control: "MCC950"
+
+  - id: COX2
+    name: "Cyclooxygenase-2 (PTGS2)"
+    pdb_id: "5KIR"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, macrophage]
+    process: eicosanoid_inflammation
+    marker: TNF_ALPHA
+    reference_ligand: "ID8"
+    site_center: null
+    site_residues: ["ARG120", "TYR355", "SER530", "VAL523"]
+    positive_control: "Celecoxib"
+
+  - id: KEAP1
+    name: "Keap1 Kelch domain (Nrf2 activation axis)"
+    pdb_id: "4L7B"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, fibroblast]
+    process: oxidative_stress_nrf2
+    marker: ROS
+    reference_ligand: "1VV"
+    site_center: null
+    site_residues: ["ARG415", "ARG483", "SER508", "TYR334", "TYR572"]
+    positive_control: "Sulforaphane"
+
+  - id: XO
+    name: "Xanthine oxidase"
+    pdb_id: "3NVY"
+    layer: dermis_papillary
+    cell_types: [fibroblast, endothelial_cell]
+    process: ros_generating_enzyme
+    marker: ROS
+    reference_ligand: "TEI"
+    site_center: null
+    site_residues: ["GLU802", "ARG880", "PHE914", "THR1010"]
+    positive_control: "Febuxostat"
+
+  - id: NOX4
+    name: "NADPH oxidase 4 dehydrogenase domain (homology-ready)"
+    pdb_id: "O94832"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, fibroblast]
+    process: ros_generating_enzyme
+    marker: ROS
+    reference_ligand: null
+    site_center: null
+    site_residues: []
+    positive_control: "GKT137831"
+    requires_homology_model: true
+
+  - id: MMP1
+    name: "Matrix metalloproteinase-1 (interstitial collagenase)"
+    pdb_id: "966C"
+    layer: dermis_papillary
+    cell_types: [fibroblast]
+    process: ecm_collagen_degradation
+    marker: MMP1
+    reference_ligand: null
+    site_center: null
+    site_residues: ["HIS218", "HIS222", "HIS228", "GLU219", "ZN"]
+    positive_control: "Epigallocatechin gallate"
+
+  - id: MMP3
+    name: "Matrix metalloproteinase-3 (stromelysin-1)"
+    pdb_id: "1CIZ"
+    layer: dermis_papillary
+    cell_types: [fibroblast]
+    process: ecm_collagen_degradation
+    marker: MMP1
+    reference_ligand: null
+    site_center: null
+    site_residues: ["HIS201", "HIS205", "HIS211", "GLU202"]
+    positive_control: "Batimastat"
+
+  - id: MMP9
+    name: "Matrix metalloproteinase-9 (gelatinase B)"
+    pdb_id: "4H82"
+    layer: dermis_reticular
+    cell_types: [fibroblast, macrophage]
+    process: ecm_collagen_degradation
+    marker: MMP1
+    reference_ligand: null
+    site_center: null
+    site_residues: ["HIS401", "HIS405", "HIS411", "GLU402", "LEU188"]
+    positive_control: "Doxycycline"
+
+  - id: TYROSINASE
+    name: "Tyrosinase (Agaricus bisporus surrogate)"
+    pdb_id: "2Y9X"
+    layer: viable_epidermis
+    cell_types: [melanocyte]
+    process: pigmentation
+    marker: null
+    reference_ligand: "TRO"
+    site_center: null
+    site_residues: ["HIS61", "HIS85", "HIS259", "HIS263", "HIS296", "CU"]
+    positive_control: "Kojic acid"
+
+  - id: RARA
+    name: "Retinoic acid receptor alpha LBD"
+    pdb_id: "3KMR"
+    layer: viable_epidermis
+    cell_types: [keratinocyte]
+    process: retinoid_signalling
+    marker: null
+    reference_ligand: "REA"
+    site_center: null
+    site_residues: ["ARG276", "SER287", "PHE228", "LEU233", "MET272"]
+    positive_control: "All-trans retinoic acid"
+
+  - id: RARG
+    name: "Retinoic acid receptor gamma LBD"
+    pdb_id: "2LBD"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, fibroblast]
+    process: retinoid_signalling
+    marker: MMP1
+    reference_ligand: "REA"
+    site_center: null
+    site_residues: ["ARG278", "SER289", "LEU271", "MET272", "PHE230"]
+    positive_control: "All-trans retinoic acid"
+
+  - id: PPARG
+    name: "Peroxisome proliferator-activated receptor gamma LBD"
+    pdb_id: "2PRG"
+    layer: viable_epidermis
+    cell_types: [keratinocyte, sebocyte]
+    process: barrier_lipid_signalling
+    marker: IL6
+    reference_ligand: "BRL"
+    site_center: null
+    site_residues: ["HIS323", "HIS449", "TYR473", "SER289", "CYS285"]
+    positive_control: "Rosiglitazone"
+
+  - id: ELASTASE
+    name: "Human neutrophil elastase"
+    pdb_id: "1HNE"
+    layer: dermis_reticular
+    cell_types: [fibroblast, neutrophil]
+    process: ecm_elastin_degradation
+    marker: MMP1
+    reference_ligand: null
+    site_center: null
+    site_residues: ["HIS57", "ASP102", "SER195", "VAL190", "PHE192"]
+    positive_control: "Sivelestat"
+
+  - id: HYALURONIDASE
+    name: "Hyaluronidase (Hyal-1 / bee venom surrogate)"
+    pdb_id: "1FCV"
+    layer: dermis_papillary
+    cell_types: [fibroblast]
+    process: ecm_ha_turnover
+    marker: null
+    reference_ligand: null
+    site_center: null
+    site_residues: ["ASP111", "GLU113", "TYR55", "TRP301"]
+    positive_control: "Sodium aurothiomalate"
+
+# Layer-specific pharmacokinetic scaling used by skin_pharma.markers to convert an applied
+# surface concentration into a layer-effective concentration (C_eff). Values are transparent
+# modelling assumptions, not measured partition coefficients.
+layer_exposure:
+  stratum_corneum:   { depth_um: 20,   c_eff_fraction: 1.00 }
+  viable_epidermis:  { depth_um: 100,  c_eff_fraction: 0.25 }
+  dermis_papillary:  { depth_um: 300,  c_eff_fraction: 0.08 }
+  dermis_reticular:  { depth_um: 2000, c_eff_fraction: 0.02 }
+
+# Marker definitions for the surrogate response engine.
+markers:
+  ROS:        { label: "Reactive oxygen species (DCFDA proxy)", direction: decrease, emax_percent: 80.0 }
+  TNF_ALPHA:  { label: "TNF-alpha release (ELISA proxy)",       direction: decrease, emax_percent: 85.0 }
+  IL6:        { label: "IL-6 release (ELISA proxy)",            direction: decrease, emax_percent: 85.0 }
+  IL1B:       { label: "IL-1beta release (ELISA proxy)",        direction: decrease, emax_percent: 80.0 }
+  MMP1:       { label: "MMP-1 secretion (ELISA proxy)",         direction: decrease, emax_percent: 75.0 }

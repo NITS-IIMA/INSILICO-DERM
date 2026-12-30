@@ -1,0 +1,123 @@
+# Real-engine configuration: AutoDock Vina against experimental PDB structures.
+#
+# This is the config for actual work. configs/default.yaml keeps the mock engine so that CI and
+# the test suite run on a bare GitHub runner with no binaries and no downloads; nothing in that
+# file should be used for a result you intend to report.
+#
+# Prerequisites, once:
+#
+#     insilico-derm install-deps                          # Vina, Open Babel, Meeko
+#     insilico-derm fetch-receptors --out data/receptors  # 17 real structures from the RCSB PDB
+#     insilico-derm doctor                                # confirm
+#
+# Then:
+#
+#     insilico-derm pipeline -c configs/vina.yaml \
+#       -l data/demo/ingredients.csv -r data/receptors \
+#       --assays data/demo/assays/hacat_elisa_demo.csv \
+#       --uv-epsilon data/demo/uv_epsilon_demo.csv
+#
+# Runtime is minutes per ligand-target pair, not seconds. Scoring remains an empirical function
+# with roughly 1.5-2.5 kcal/mol of error: ranking is far more trustworthy than absolute values,
+# and every number still needs experimental confirmation.
+
+run:
+  name: vina-run
+  seed: 20251229
+  out_dir: reports/vina-run
+  n_jobs: 1
+
+prep:
+  remove_waters: true
+  keep_structural_waters: false      # set true to retain waters flagged as structural
+  keep_heteroatoms: []               # e.g. ["HEM", "ZN", "NAP"] cofactors to retain
+  remove_altloc: true
+  ph: 7.4                            # protonation pH for viable layers
+  add_polar_hydrogens: true
+  standardize_ligands: true
+  canonicalize_tautomer: false      # see chem.io.standardize_mol: canonicalisation rewrites enediols (ascorbates)
+  max_tautomers: 1
+
+gate:
+  apply_lipinski_gate: false         # false = annotate only, true = hard filter before docking
+  lipinski:
+    mw_max: 500.0
+    hbd_max: 5
+    hba_max: 10
+    clogp_max: 5.0
+    mr_min: 40.0
+    mr_max: 130.0
+    max_violations: 1
+  pains: true
+  brenk: false
+
+docking:
+  engine: vina                       # real physics-based docking (AutoDock Vina, Apache-2.0)
+  binary: null                       # resolved from PATH, then from ~/.insilico-derm/bin
+  # Vina's default exhaustiveness is 8. 16 roughly doubles the search effort per ligand and
+  # makes the top pose reproducible run to run, which matters when the numbers are reported.
+  exhaustiveness: 16
+  num_modes: 9
+  energy_range: 3.0
+  cpu: 4
+  seed: 20251229
+  timeout_s: 1800
+  box:
+    # Real PDB entries carry their co-crystallised ligand, so the box is placed on a genuine
+    # binding site rather than guessed. fetch-receptors records which ligand was used.
+    mode: ligand_centroid
+    size: [22.0, 22.0, 22.0]
+    padding: 4.0
+
+rescore:
+  enabled: true
+  model: gbr_ensemble                # gbr_ensemble | ridge_ensemble
+  n_estimators: 25
+  ensemble_size: 8
+  split: scaffold                    # scaffold | random
+  test_size: 0.25
+  val_size: 0.15
+  leakage_check: true
+
+redock:
+  enabled: false
+  rmsd_threshold: 2.0
+
+admet:
+  enabled: true
+  external_csv: null                 # optional importer for ADMETlab/pkCSM/ProTox batch exports
+
+skin_pharma:
+  enabled: true
+  targets_config: configs/skin_targets.yaml
+  surface_ph: 5.5
+  viable_ph: 7.4
+  applied_concentration_uM: 50.0     # formulation concentration at the skin surface
+  exposure_hours: 8.0
+  markers:
+    mode: surrogate                  # surrogate | calibrated
+    calibration_csv: null
+    hill_coefficient: 1.0
+    emax_percent: 85.0
+    dg_uncertainty_kcal: 1.5
+    n_monte_carlo: 2000
+
+safety:
+  enabled: true
+  alerts_config: configs/safety_alerts.yaml
+  uv_epsilon_csv: null               # optional experimental molar extinction coefficients
+  uv_epsilon_cutoff: 1000.0          # L mol^-1 cm^-1, ICH S10 / OECD TG 432 triage
+  quantum: false                     # enable xtb/psi4 adapter if installed
+
+stats:
+  alpha: 0.05
+  correction: fdr_bh                 # fdr_bh | bonferroni | holm | none
+  bootstrap_iterations: 2000
+  group_by: class                    # ligand metadata column used for group comparisons
+
+reports:
+  formats: [markdown, html, csv, json]
+  parquet: false
+  figures: true
+  figure_format: png
+  dpi: 200

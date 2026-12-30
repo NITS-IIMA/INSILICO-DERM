@@ -24,6 +24,7 @@ import typer
 from insilico_derm import DISCLAIMER, __version__
 from insilico_derm.config import load_config
 from insilico_derm.logging_utils import configure_logging, get_logger
+from insilico_derm.resources import BUNDLED_CONFIGS, BUNDLED_DATA, bundled_config_path
 from insilico_derm.seeds import set_global_seed
 
 LOG = get_logger(__name__)
@@ -558,3 +559,45 @@ def app_main() -> None:
 
 if __name__ == "__main__":  # pragma: no cover
     app_main()
+
+
+@app.command(name="demo-data")
+def demo_data(
+    out: Path = typer.Option(
+        Path("insilico-derm-demo"), "--out", "-o", help="Directory to write the starter files to."
+    ),
+) -> None:
+    """Write a runnable starter ingredient list and configuration into a new directory.
+
+    A user who installed from PyPI has no repository checkout, so there is nothing for
+    ``--ligands`` to point at. This writes the demo ingredient set and both configurations so
+    the quickstart in the README works straight after ``pip install``.
+    """
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "configs").mkdir(exist_ok=True)
+
+    written: list[Path] = []
+    for name in BUNDLED_DATA:
+        target = out / name
+        target.write_bytes(bundled_config_path(name).read_bytes())
+        written.append(target)
+    for name in BUNDLED_CONFIGS:
+        target = out / "configs" / name
+        target.write_bytes(bundled_config_path(name).read_bytes())
+        written.append(target)
+
+    for path in written:
+        typer.echo(f"  wrote {path}")
+    typer.echo("")
+    typer.echo(f"Next:  cd {out}")
+    typer.echo("")
+    typer.echo("Descriptors, penetration and safety only, no receptors needed:")
+    typer.echo("  insilico-derm pipeline -c configs/default.yaml -l ingredients.csv -o reports/demo")
+    typer.echo("")
+    typer.echo("Add docking, with real experimental structures and the real Vina engine:")
+    typer.echo("  insilico-derm install-deps")
+    typer.echo("  insilico-derm fetch-receptors -t TNF_ALPHA,KEAP1,MMP1,TYROSINASE -o receptors")
+    typer.echo(
+        "  insilico-derm pipeline -c configs/vina.yaml -l ingredients.csv -r receptors "
+        "-o reports/vina"
+    )

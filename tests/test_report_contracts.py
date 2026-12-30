@@ -316,3 +316,87 @@ def test_ames_michael_alert_discriminates(name, smiles, expected) -> None:
     profile = predict_admet(mol, name=name)
     alerts = str(profile.get("ames_alerts", ""))
     assert ("AMES_MICHAEL" in alerts) is expected, f"{name}: {alerts}"
+
+
+# --------------------------------------------------------------------------------------------
+# Real-engine pose parsing. These two defects were invisible to the mock engine, which writes no
+# explicit hydrogens and no AutoDock atom types, and both corrupted every real Vina run.
+# --------------------------------------------------------------------------------------------
+
+REAL_VINA_POSE = """MODEL 1
+REMARK VINA RESULT:      -8.300      0.000      0.000
+ATOM      1  C   UNL     1      10.000  10.000  10.000  0.00  0.00    +0.000 A
+ATOM      2  O   UNL     1      11.400  10.000  10.000  0.00  0.00    -0.300 OA
+ATOM      3  N   UNL     1      12.800  10.000  10.000  0.00  0.00    -0.200 NA
+ATOM      4  H   UNL     1      13.800  10.000  10.000  0.00  0.00    +0.200 HD
+ATOM      5  S   UNL     1      15.200  10.000  10.000  0.00  0.00    -0.100 SA
+ENDMDL
+"""
+
+
+def test_autodock_types_are_normalised_to_elements() -> None:
+    """A PDBQT types aromatic carbon "A" and acceptor oxygen "OA", not "C" and "O".
+
+    Left unmapped, every oxygen in a real docked pose is invisible to hydrogen-bond detection
+    and every aromatic carbon invisible to hydrophobic detection, because the element sets match
+    on real symbols.
+    """
+    from insilico_derm.docking.base import autodock_type_to_element, poses_from_pdbqt
+
+    poses = poses_from_pdbqt(REAL_VINA_POSE)
+    assert len(poses) == 1
+    assert poses[0].elements == ["C", "O", "N", "H", "S"]
+
+    assert autodock_type_to_element("A") == "C"
+    assert autodock_type_to_element("OA") == "O"
+    assert autodock_type_to_element("NA") == "N"  # nitrogen acceptor, not sodium
+    assert autodock_type_to_element("HD") == "H"
+    assert autodock_type_to_element("SA") == "S"
+    # A genuine element symbol must survive untouched, and so must an unknown token.
+    assert autodock_type_to_element("ZN") == "ZN"
+    assert autodock_type_to_element("Cl") == "CL"
+
+
+def test_a_polar_hydrogen_near_an_acceptor_is_not_a_clash() -> None:
+    """The distance a donated hydrogen sits at IS the hydrogen bond, not an overlap.
+
+    Real engines write explicit polar hydrogens into their poses and the mock engine does not,
+    so applying the 2.2 A heavy-atom clash cutoff to hydrogens reported a third of genuine Vina
+    poses as clashing - every one of them because of a hydrogen bond behaving correctly.
+    """
+    import numpy as np
+    from rdkit import Chem
+
+    from insilico_derm.chem.receptor import Atom, Receptor
+    from insilico_derm.docking.base import Pose
+    from insilico_derm.docking.interactions import CLASH_MAX, fingerprint_pose
+
+    # One receptor carbonyl oxygen, with the ligand hydrogen 2.0 A away: a textbook H-bond.
+    receptor = Receptor(
+        name="T",
+        atoms=[
+            Atom(serial=1, name="O", element="O", resname="SER", chain="A", resseq=60,
+                 altloc="", icode="",
+                 x=0.0, y=0.0, z=0.0, occupancy=1.0, bfactor=10.0, is_hetatm=False),
+        ],
+        qc=None,  # type: ignore[arg-type]
+        cocrystal_ligands=[],
+    )
+    h_distance = 2.0
+    assert h_distance < CLASH_MAX, "the test is meaningless unless the H is inside the cutoff"
+
+    pose = Pose(
+        rank=1,
+        score=-7.0,
+        coordinates=np.array([[h_distance, 0.0, 0.0]]),
+        elements=["H"],
+    )
+    fp = fingerprint_pose(pose, receptor, Chem.MolFromSmiles("O"), ligand_name="L")
+    assert fp.summary()["n_clashes"] == 0, "a donated hydrogen was reported as a steric clash"
+
+    # The same geometry with a carbon in place of the hydrogen genuinely is interpenetration.
+    heavy = Pose(rank=1, score=-7.0, coordinates=np.array([[h_distance, 0.0, 0.0]]),
+                 elements=["C"])
+    assert fingerprint_pose(heavy, receptor, Chem.MolFromSmiles("C"), ligand_name="L").summary()[
+        "n_clashes"
+    ] == 1

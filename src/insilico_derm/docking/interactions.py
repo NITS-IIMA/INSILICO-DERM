@@ -49,6 +49,13 @@ HYDROPHOBIC_ELEMENTS = frozenset({"C", "F", "CL", "BR", "I", "S"})
 POLAR_ELEMENTS = frozenset({"N", "O", "S"})
 METALS = frozenset({"ZN", "MG", "MN", "FE", "CU", "CA", "CO", "NI", "NA", "K"})
 
+#: Hydrogens are excluded from the steric-clash test. A polar hydrogen sits 1.8-2.2 A from the
+#: acceptor it donates to, which is the hydrogen bond itself, not an overlap - the 2.2 A cutoff
+#: below describes heavy atoms only. Real engines write explicit polar hydrogens into their poses
+#: while the mock engine does not, so without this a third of genuine Vina poses are reported as
+#: clashing, every one of them because of a hydrogen bond doing exactly what it should.
+HYDROGEN_ELEMENTS = frozenset({"H", "D"})
+
 # Side-chain atoms that carry charge at physiological pH.
 POS_RESIDUE_ATOMS = {("ARG", "NH1"), ("ARG", "NH2"), ("ARG", "NE"), ("LYS", "NZ"),
                      ("HIS", "ND1"), ("HIS", "NE2")}
@@ -196,7 +203,11 @@ def fingerprint_pose(
             label = atom.residue_label
             # A heavy-atom pair this close is interpenetrating. Metals are exempt: genuine
             # coordination bonds are short (Zn-N near 2.0 A), which is why METAL_MAX is 2.8.
-            if d < CLASH_MAX and atom.element not in METALS:
+            # Hydrogens are exempt too, for the reason given at HYDROGEN_ELEMENTS.
+            is_hydrogen_pair = (
+                li in HYDROGEN_ELEMENTS or atom.element in HYDROGEN_ELEMENTS
+            )
+            if d < CLASH_MAX and atom.element not in METALS and not is_hydrogen_pair:
                 if len(fp.clashes) < max_contacts_per_type:
                     fp.clashes.append(
                         {"residue": label, "receptor_atom": atom.name,

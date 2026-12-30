@@ -6,9 +6,11 @@ ADME/T & cosmetic safety profiling, with automated statistical reporting.**
 [![CI](https://github.com/NITS-IIMA/INSILICO-DERM/actions/workflows/ci.yml/badge.svg)](https://github.com/NITS-IIMA/INSILICO-DERM/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Tests](https://img.shields.io/badge/tests-215%20passing-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/tests-230%20passing-brightgreen.svg)](tests/)
 [![Version](https://img.shields.io/badge/version-0.1.0-informational.svg)](CHANGELOG.md)
 [![Code style: PEP 8](https://img.shields.io/badge/code%20style-PEP%208-333333.svg)](https://peps.python.org/pep-0008/)
+[![PyPI](https://img.shields.io/pypi/v/insilico-derm.svg)](https://pypi.org/project/insilico-derm/)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/NITS-IIMA/INSILICO-DERM/blob/main/examples/insilico_derm_colab_demo.ipynb)
 
 **Topics:** `molecular-docking` · `autodock-vina` · `cheminformatics` · `rdkit` ·
 `skin-permeation` · `potts-guy` · `dermo-cosmetics` · `admet` · `skin-sensitisation` ·
@@ -43,9 +45,12 @@ markers.
 insilico-derm/
 ├── pyproject.toml                  # PEP 621 metadata; extras: docking, ml, reports, quantum, dev
 ├── README.md  CHANGELOG.md  CITATION.cff  CONTRIBUTING.md  LICENSE  MANIFEST.in  .gitignore
-├── .github/workflows/ci.yml        # ruff + mypy + pytest (3.10-3.12) + end-to-end demo report
+├── .github/workflows/
+│   ├── ci.yml                      # ruff + mypy + pytest (3.10-3.12) + end-to-end demo report
+│   └── release.yml                 # build, twine check, publish to PyPI via OIDC (no tokens)
 ├── configs/
 │   ├── default.yaml                # the whole run, validated by pydantic
+│   ├── vina.yaml                   # same, with the real AutoDock Vina engine selected
 │   ├── skin_targets.yaml           # 18 targets: skin layer -> cell type -> process -> marker
 │   └── safety_alerts.yaml          # irritation / DPRA / pre-pro-hapten / LLNA / phototox rules
 ├── data/demo/
@@ -54,11 +59,16 @@ insilico-derm/
 │   ├── assays/hacat_elisa_demo.csv # HaCaT/HDF ELISA + DCFDA table for calibrated mode
 │   └── uv_epsilon_demo.csv         # measured UV-Vis molar extinction coefficients
 ├── environment.yml                 # conda env incl. AutoDock Vina + Open Babel binaries
-├── docs/protocol.md                # the scientific protocol, equation by equation
-├── examples/run_demo.sh            # one-command end-to-end demo
+├── docs/
+│   ├── protocol.md                 # the scientific protocol, equation by equation
+│   └── figures/*.png               # figures from the committed real-Vina demo run
+├── examples/
+│   ├── run_demo.sh                 # one-command end-to-end demo
+│   └── insilico_derm_colab_demo.ipynb  # runs the real pipeline in the browser
 ├── scripts/make_demo_receptors.py  # deterministic fixture generator (--check verifies)
 ├── src/insilico_derm/
 │   ├── config.py                   # pydantic models for every stage
+│   ├── resources/                  # configs + starter data shipped inside the wheel
 │   ├── seeds.py  logging_utils.py  # deterministic seeding; stderr logging
 │   ├── chem/
 │   │   ├── io.py                   # SMILES/SDF/CSV loading, standardisation, pH protonation
@@ -87,8 +97,8 @@ insilico-derm/
 │   ├── reporting/                  # tables, 10 publication figures, Markdown/HTML bundle
 │   ├── pipeline.py                 # prep -> dock -> rescore -> admet -> skin -> safety -> report
 │   ├── deps.py                     # dependency discovery + Vina/Open Babel bootstrapping
-│   └── cli.py                      # typer CLI: 11 subcommands
-└── tests/                          # 215 tests, no network, no external binaries
+│   └── cli.py                      # typer CLI: 12 subcommands
+└── tests/                          # 230 tests, no network, no external binaries
 ```
 
 ### Design rationale
@@ -120,15 +130,32 @@ insilico-derm/
 compiler is *not* needed — every binary component is installed prebuilt. Linux, macOS and Windows
 are all supported, with one caveat noted below.
 
-### Step 1 — Get the code and create an environment
+### Step 1 — Install the package
+
+From PyPI, which is all most users need:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install "insilico-derm[all]"
+```
+
+The wheel carries the configuration files and a starter ingredient list inside it, so there is
+nothing to clone. Lay them out in a working directory with:
+
+```bash
+insilico-derm demo-data --out my-screen
+cd my-screen
+```
+
+Or, to work on the code itself, from a checkout:
 
 ```bash
 git clone https://github.com/NITS-IIMA/INSILICO-DERM.git
 cd INSILICO-DERM
 python -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -e ".[all]"
-
 ```
 
 That installs the Python side: RDKit, the scientific stack, the reporting and machine-learning
@@ -355,7 +382,76 @@ reports/demo-run/
 `redock_rmsd` · `interaction_summary` · **`skin_penetration_map`** ·
 **`binding_energy_matrix`** · **`marker_modulation_panel`** · **`safety_alerts_heatmap`**
 
+Two of them, from the committed demo run described in
+[Demo report](#demo-report) below:
+
+**Ranked binding affinity** — each ingredient's best score across the whole target panel, sorted
+by &Delta;G. Reference compounds carried in the library as controls are coloured separately, and
+the dashed rule marks the strongest of them. All-*trans* retinoic acid tops the ranking at
+&minus;11.55 kcal/mol, which is a useful sanity check rather than a discovery: it is the
+endogenous ligand of RAR-&gamma;, one of the six targets, and the screen recovered it from a
+24-compound library.
+
+![Ranked binding affinity across the skin target panel](docs/figures/ranked_affinity.png)
+
+**Skin-depth penetration map** — the predicted distribution of an applied dose across the four
+compartments, from Potts&ndash;Guy log *K*p, logD at the pH of each layer and the 500 Dalton rule.
+Reading it alongside the affinity plot is the point of the package. Palmitoyl tripeptide-1 and
+retinyl palmitate are held almost entirely at the surface, and epigallocatechin gallate — the
+strongest Keap1 binder in the run — is predicted to reach the dermis essentially not at all. A
+compound can be the best binder in the panel and still never meet the cell type that expresses
+its target.
+
+![Predicted depth of penetration across skin compartments](docs/figures/skin_penetration_map.png)
+
 ---
+
+## Demo report
+
+The figures above are not illustrations. They come from a run committed to this repository, and
+you can reproduce it exactly.
+
+It screens the 24 demo ingredients — retinoids, ascorbates, tocopherol, niacinamide, panthenol,
+polyphenols, withanolides, bakuchiol, a barrier peptide, and deliberately included reference
+compounds such as dexamethasone, cinnamaldehyde, methylisothiazolinone and bergapten that the
+safety screens are expected to flag — against experimentally
+determined structures downloaded from the RCSB PDB, docked with **AutoDock Vina 1.2.7**. No mock
+scores appear anywhere in it. Reproduce it with:
+
+```bash
+insilico-derm install-deps
+insilico-derm fetch-receptors -t TNF_ALPHA,IL6,KEAP1,MMP1,TYROSINASE,RARG -o receptors
+insilico-derm pipeline -c configs/vina.yaml -l data/demo/ingredients.csv \
+  -r receptors -o reports/vina-demo -t TNF_ALPHA,IL6,KEAP1,MMP1,TYROSINASE,RARG
+```
+
+The 144 ligand&ndash;target dockings in that run produced no steric clashes, no pose without a
+protein contact, and a shortest hydrogen bond of 2.43 Å. The strongest binder found for each
+target was: RAR-&gamma; all-*trans* retinoic acid (&minus;11.55), Keap1 epigallocatechin gallate
+(&minus;10.35) on the Tyr334/Tyr572 Kelch triad, MMP-1 quercetin (&minus;10.03) at the catalytic
+His218, TNF-&alpha; withanolide A (&minus;9.34) at the Tyr59/Tyr119 dimer interface, IL-6
+withanolide A (&minus;7.99), tyrosinase epigallocatechin gallate (&minus;7.29), all in
+kcal&nbsp;mol⁻¹.
+
+The run is deterministic given the same inputs, engine build and seed, and the report records the
+engine version, the exact grid box for every target, and a provenance tag on every number.
+
+**On runtime.** Expect roughly 15 to 20 minutes per target on four CPU cores. That figure is
+dominated by one compound: Vina's search cost rises steeply with rotatable-bond count, so
+Palmitoyl tripeptide-1, with 20 of them, takes about 14 minutes on its own while the other 23
+ingredients finish in about 4 minutes between them. If you are iterating rather than producing a
+final report, drop `exhaustiveness` to Vina's own default of 8 in `configs/vina.yaml`, which
+roughly halves the time, or screen the large flexible compounds in a separate pass.
+
+### Run it in the browser, with nothing installed
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/NITS-IIMA/INSILICO-DERM/blob/main/examples/insilico_derm_colab_demo.ipynb)
+
+[`examples/insilico_derm_colab_demo.ipynb`](examples/insilico_derm_colab_demo.ipynb) installs the
+package, downloads the Vina binary and the receptor structures, runs the pipeline against real
+structures, and displays the tables and every figure inline. There is a cell near the top for
+pasting your own ingredient SMILES, and a cell at the end that zips the report bundle and
+downloads it. A full pass takes roughly 15 minutes on a free Colab CPU runtime.
 
 ## The skin pharmacology module
 

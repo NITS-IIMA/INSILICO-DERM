@@ -62,7 +62,9 @@ def test_pdbqt_parsing() -> None:
     assert poses[0].score == pytest.approx(-8.4)
     assert poses[1].rmsd_ub == pytest.approx(2.45)
     assert poses[0].coordinates.shape == (2, 3)
-    assert poses[0].elements == ["C", "OA"]
+    # "OA" is the AutoDock type for an acceptor oxygen, not an element. It is normalised at
+    # parse time, because the interaction code matches on real element symbols.
+    assert poses[0].elements == ["C", "O"]
 
 
 def test_sdf_parsing() -> None:
