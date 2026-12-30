@@ -3,6 +3,124 @@
 All notable changes to `insilico-derm` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] — 2026-12-30
+
+Unifies receptor docking, charge-aware ligand preparation, bulk surface-film behaviour and
+multi-compartment permeation into one reproducible pipeline, and adds the statistical and
+provenance machinery needed to report all four side by side without blurring what each one can
+support.
+
+The release was driven by a real screen of two chitosan salts — a polydisperse polycation paired
+with a small organic acid — which is the chemistry that exposes every place where a
+small-molecule pipeline quietly produces a number it cannot justify.
+
+### Added
+
+- **`prep_ion`: charge-aware ligand preparation.** Pluggable ionisation adapters selected with
+  `--charge-mode {preserve_input,obabel_ph74,dimorphite_enum,epik_ligprep,moka_speciation}`, with
+  explicit pH windows for the skin surface (4.5–5.5) and the viable layers (7.4). Schrödinger
+  Epik/LigPrep and MoKa are supported by importing their batch exports, including state penalties
+  converted to Boltzmann populations; without a licence the run falls back and says so rather
+  than failing. Meeko writes the PDBQT so the supplied protonation survives to the docking input.
+- **Charge-collapse audit gate.** Every prepared docking input is content-hashed, with timestamps
+  and other volatile remarks excluded. When two species declared with different formal charges
+  produce byte-identical input, the comparison the run was set up to make no longer exists; the
+  default policy is to stop the run (`prep_ion.collapse_policy: fail`). This is the defect that
+  motivated the package: `obabel -p 7.4` re-assigns protonation, so salicylic acid and salicylate
+  were docked as the same molecule and their matching scores were an artefact, not a finding.
+- **Applicability-domain layer.** Every species is classified (small molecule, counter-ion,
+  repeat unit, oligomer, polyelectrolyte salt, polymer, reference) and each stage is allowed or
+  refused against it from one auditable policy table. A declaration is authoritative: inference
+  never downgrades a declared polymer to the small sugar its repeat unit looks like. Refused rows
+  are blanked and tagged `NOT_APPLICABLE` with the reason, never dropped, so a polymer cannot
+  silently disappear from a screen commissioned to cover it.
+- **`surface_film`: bulk film formation and conditioning.** Takes the molecular-weight
+  distribution (Mn, Mw, PDI), degree of deacetylation, counter-ion chemistry, formulation pH and
+  solids loading, and returns charge density, an electrostatic adsorption proxy, a film-continuity
+  and occlusivity tier, and a TEWL hypothesis band with a Corneometer/Tewameter calibration hook.
+  This is the one stage that applies to the polymer as supplied, because film formation is a bulk
+  colloidal property; it is tagged `PREDICTED_FILM_MODEL` and supports no receptor claim.
+- **`seepage`: multi-compartment permeation and clearance.** Surface film, stratum corneum depot,
+  viable epidermis, papillary and reticular dermis, and a systemic/lymphatic sink, with mass
+  balance enforced to 1e-6 and the integration refusing to proceed if it is violated. Reports
+  `log_kp`, steady-state flux, lag time, per-layer retention, a seepage index and a systemic
+  clearance flag, with Franz-cell, tape-stripping and confocal-Raman calibration hooks. Species
+  above 500 Da and polyelectrolytes are excluded with a stated reason rather than extrapolated.
+- **Categorical statistics with an honest test choice.** Pearson χ² tests of independence across
+  `ligand_class × safety_flag`, `primary_skin_layer × lipinski_pass`, `dpra_domain ×
+  admet_overall_flag` and `target × hbond_presence`, plus goodness-of-fit against expected alert
+  and compartment distributions. Chi-square needs large *expected* counts, not observed ones, so
+  where Cochran's rule fails the module substitutes Fisher's exact test, or the Freeman–Halton
+  exact test for larger tables, and records which test was used and why. Effect sizes (Cramér's V,
+  phi, Cohen's w), conditional-MLE odds ratios with 95% intervals, degrees of freedom,
+  expected-count diagnostics and FDR adjustment are all reported, with
+  `tables/chi2_tests.csv`, `tables/chi2_residuals.csv` and
+  `figures/chi2_contingency_heatmap.png` showing observed against expected residuals.
+- **Docking-setup benchmarks.** `insilico-derm benchmark redock` recovers each deposited ligand
+  from its own structure using the RCSB Chemical Component Dictionary ideal SDF as a bond-order
+  template, re-docks it and reports symmetry-aware heavy-atom RMSD; apo structures and targets
+  with no deposited ligand are skipped with a reason. `insilico-derm benchmark enrichment` builds
+  property-matched decoys and reports AUROC, BEDROC (α = 20), and EF at 1/5/10%, withholding every
+  metric below a minimum active count rather than computing statistics a single compound decides.
+- **Implicit-solvent rescoring.** Optional OpenMM/GBn2 and AmberTools MM-GBSA backends recompute
+  the interaction energy on the docked geometry and are reported *beside* the raw Vina score,
+  tagged `RESCORED_SOLVATED`. Vina's function carries no electrostatic or desolvation term, which
+  is the dominant interaction for a charged species; where the two disagree by more than
+  2 kcal/mol the report says the ranking is not robust to the choice of scoring function.
+- **External dossier importers.** Derek Nexus, Sarah Nexus and the OECD QSAR Toolbox are imported,
+  never reimplemented or called. A reconciliation table reports where an external expert call and
+  a local SMARTS alert disagree, in both directions, rather than preferring either silently.
+- **Pocket tractability in the shipped target panel.** Each target now carries
+  `pocket_tractability` (`cavity`, `metal_chelate`, `ppi_surface_patch`), the cofactors that must
+  survive receptor preparation, and a note explaining the annotation. IL-1β and IL-6 are marked as
+  protein-protein surface patches, so a score there is reported as surface complementarity and not
+  as inhibition. NOX4 remains a documented skip: no experimental structure of the human protein
+  exists, and the panel says so instead of supplying a homology model.
+- Eight-tag provenance vocabulary (`VINA_DOCKING`, `RESCORED_SOLVATED`, `PREDICTED_MODEL`,
+  `PREDICTED_FILM_MODEL`, `PREDICTED_SEEPAGE_MODEL`, `IN_SILICO_ALERT`,
+  `CALIBRATED_ON_MEASURED_DATA`, `NOT_APPLICABLE`) on every output row, with a legend rendered
+  into the report.
+- A self-contained `report_standalone.html` with every figure embedded, so the report survives
+  being mailed or archived on its own, alongside the linked version used while iterating.
+- New CLI commands: `prep-ion run`, `prep-ion doctor`, `benchmark redock`,
+  `benchmark enrichment`, `surface-film` and `seepage`, plus `--charge-mode`, `--solvation`,
+  `--film` and `--seepage` on `pipeline`.
+
+### Fixed
+
+All four were found by running the package against real PDB structures and the real Vina binary.
+The mock engine exercises none of these paths, so continuous integration was green throughout.
+
+- **Audited single-chain grid centres for all 17 structural targets.** Leaving `site_center` null
+  made the box fall back to the centroid of the annotated site residues taken across *every* chain
+  of the deposit. For COX-2 (5KIR, a homodimer) that put the box in the dimer interface, and poses
+  contacted Phe371 of both chains instead of the NSAID channel. Each centre is now derived from one
+  chain and verified for enclosure of its annotated residues, retention of the catalytic cofactor,
+  and proximity to the deposited active-site ligand.
+- **The catalytic zinc is no longer stripped from MMP-3 and MMP-9.** Receptor preparation retained
+  a cofactor only when the panel named it among the site residues. MMP-1 named `ZN` and tyrosinase
+  named `CU`; MMP-3 and MMP-9 did not, so the metal that defines the active site was removed and
+  every pose was docked into an apo pocket. Cofactors are now declared in `required_cofactors` and
+  honoured independently of the residue list.
+- **MMP-9's grid box no longer centres on a single distant residue.** The panel annotated the
+  catalytic triad as His401/405/411, which does not exist in 4H82's catalytic-domain numbering
+  (226/230/236), so nothing matched and the box centred on Leu188 alone. The box is now placed
+  between the catalytic zinc and the deposited inhibitor, 3.97 Å from it.
+- **A relative output path no longer breaks PDBQT conversion.** Open Babel runs with the ligand
+  directory as its working directory, so a relative `--out` was written beneath that directory and
+  the conversion failed. Both paths are resolved before the call.
+
+### Changed
+
+- `configs/skin_targets.yaml` gains `site_center`, `pocket_tractability`, `required_cofactors` and
+  `tractability_note` for every target, and the file's header explains why a null centre is unsafe
+  for a multimer.
+- Open Babel's ligand conversion now adds hydrogens with `-h` outside `obabel_ph74` mode, instead
+  of re-deciding the ionisation state with `-p 7.4`.
+- Report sections for the scope matrix, applicability domain, speciation, charge-collapse audit,
+  solvated rescoring, both benchmarks, external dossiers, film, seepage and the categorical tests,
+  each with the caveat that belongs to it.
+
 ## [0.1.0] — 2026-12-30
 
 First public release. Ships with the descriptor-based `mock` docking engine enabled by default so

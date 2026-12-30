@@ -566,6 +566,186 @@ def safety_alerts_heatmap(ctx: Mapping[str, Any], path: Path, dpi: int = 200) ->
     return _save(fig, path, dpi)
 
 
+def chi2_contingency_heatmap(
+    ctx: Mapping[str, Any], path: Path, dpi: int = 200
+) -> Path | None:
+    """Observed counts against expected, with the standardised residual that separates them.
+
+    A chi-square statistic says only that the table departs from independence somewhere. The
+    residuals say where, and in which direction, which is the part that can be acted on. Cells
+    whose expected count falls below 5 are hatched, because the chi-square approximation does
+    not hold for them however large the residual looks.
+    """
+    residuals = _get(ctx, "chi2_residuals")
+    if residuals.empty:
+        return None
+    required = {"test_name", "row_level", "column_level", "observed", "expected"}
+    if not required <= set(residuals.columns):
+        return None
+    plt = _plt()
+    if plt is None:
+        return None
+    import numpy as np
+
+    tests = list(dict.fromkeys(residuals["test_name"].astype(str)))[:4]
+    if not tests:
+        return None
+    residual_column = next(
+        (c for c in ("standardised_residual", "standardized_residual", "pearson_residual")
+         if c in residuals.columns),
+        None,
+    )
+    fig, axes = plt.subplots(
+        1, len(tests), figsize=(1 + 4.6 * len(tests), 4.6), squeeze=False
+    )
+    limit = 3.0
+    if residual_column is not None:
+        finite = residuals[residual_column].replace([np.inf, -np.inf], np.nan).dropna()
+        if not finite.empty:
+            limit = max(3.0, float(finite.abs().max()))
+    mesh = None
+    for axis, test in zip(axes[0], tests):
+        block = residuals[residuals["test_name"].astype(str) == test]
+        pivot_values = residual_column or "observed"
+        grid = block.pivot_table(
+            index="row_level", columns="column_level", values=pivot_values, aggfunc="first"
+        )
+        observed = block.pivot_table(
+            index="row_level", columns="column_level", values="observed", aggfunc="first"
+        ).reindex(index=grid.index, columns=grid.columns)
+        expected = block.pivot_table(
+            index="row_level", columns="column_level", values="expected", aggfunc="first"
+        ).reindex(index=grid.index, columns=grid.columns)
+        mesh = axis.imshow(
+            grid.to_numpy(dtype=float), cmap="RdBu_r", vmin=-limit, vmax=limit, aspect="auto"
+        )
+        axis.set_xticks(range(len(grid.columns)))
+        axis.set_xticklabels([str(c) for c in grid.columns], rotation=30, ha="right",
+                             fontsize=8)
+        axis.set_yticks(range(len(grid.index)))
+        axis.set_yticklabels([str(i) for i in grid.index], fontsize=8)
+        axis.set_title(str(test), fontsize=9)
+        for i in range(len(grid.index)):
+            for j in range(len(grid.columns)):
+                obs = observed.iat[i, j]
+                exp = expected.iat[i, j]
+                if obs != obs:  # NaN
+                    continue
+                axis.text(
+                    j, i, f"{int(obs)}\nexp {float(exp):.1f}",
+                    ha="center", va="center", fontsize=7,
+                    color="black" if abs(float(grid.iat[i, j])) < limit * 0.6 else "white",
+                )
+                if float(exp) < 5.0:
+                    axis.add_patch(
+                        plt.Rectangle(
+                            (j - 0.5, i - 0.5), 1, 1, fill=False, hatch="///",
+                            edgecolor="grey", linewidth=0.0,
+                        )
+                    )
+    if mesh is not None:
+        bar = fig.colorbar(mesh, ax=axes[0].tolist(), fraction=0.025, pad=0.02)
+        bar.set_label(
+            "standardised residual (observed - expected)"
+            if residual_column else "observed count",
+            fontsize=8,
+        )
+    fig.suptitle(
+        "Categorical associations: observed vs expected counts\n"
+        "hatched cells have an expected count below 5, where the chi-square approximation "
+        "does not hold",
+        fontsize=10,
+    )
+    return _save(fig, path, dpi)
+
+
+def surface_film_scorecard_figure(
+    ctx: Mapping[str, Any], path: Path, dpi: int = 200
+) -> Path | None:
+    """Charge density, adsorption and continuity per formulation, with the TEWL band."""
+    film = _get(ctx, "surface_film_scorecard")
+    if film.empty:
+        return None
+    plt = _plt()
+    if plt is None:
+        return None
+    columns = [
+        c for c in ("charge_density_meq_per_g", "sc_adsorption_index",
+                    "film_continuity_index")
+        if c in film.columns
+    ]
+    if not columns:
+        return None
+    names = [str(n) for n in film.get("formulation", film.index)]
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
+    width = 0.8 / len(columns)
+    positions = range(len(names))
+    for index, column in enumerate(columns):
+        axes[0].bar(
+            [p + index * width for p in positions],
+            film[column].astype(float).tolist(),
+            width=width, label=column.replace("_", " "),
+        )
+    axes[0].set_xticks([p + width * (len(columns) - 1) / 2 for p in positions])
+    axes[0].set_xticklabels(names, rotation=20, ha="right", fontsize=8)
+    axes[0].set_ylabel("index (0-1) / meq g$^{-1}$")
+    axes[0].legend(fontsize=8)
+    axes[0].set_title("Film formation indices", fontsize=10)
+
+    low = film.get("tewl_reduction_band_low_pct")
+    high = film.get("tewl_reduction_band_high_pct")
+    if low is not None and high is not None:
+        mid = [(float(a) + float(b)) / 2 for a, b in zip(low, high)]
+        err = [[m - float(a) for m, a in zip(mid, low)],
+               [float(b) - m for m, b in zip(mid, high)]]
+        axes[1].errorbar(mid, list(positions), xerr=err, fmt="o", capsize=4, color="#2b6cb0")
+        axes[1].set_yticks(list(positions))
+        axes[1].set_yticklabels(names, fontsize=8)
+        axes[1].set_xlabel("hypothesised TEWL reduction (%)")
+        axes[1].set_title(
+            "TEWL hypothesis band\n(ranking hypothesis, not a measurement)", fontsize=10
+        )
+        axes[1].axvline(0, color="grey", linewidth=0.8)
+    else:
+        axes[1].axis("off")
+    return _save(fig, path, dpi)
+
+
+def seepage_depth_profile_figure(
+    ctx: Mapping[str, Any], path: Path, dpi: int = 200
+) -> Path | None:
+    """Where the applied dose sits across the five compartments at the end of exposure."""
+    seepage = _get(ctx, "seepage_depth_profile")
+    if seepage.empty:
+        return None
+    plt = _plt()
+    if plt is None:
+        return None
+    compartments = [c for c in seepage.columns if c.startswith("pct_")]
+    if not compartments:
+        return None
+    rows = seepage[seepage[compartments].notna().any(axis=1)]
+    if rows.empty:
+        return None
+    names = [str(n) for n in rows.get("ingredient", rows.get("ligand", rows.index))]
+    fig, axis = plt.subplots(figsize=(10, max(3.0, 0.45 * len(names) + 1.8)))
+    left = [0.0] * len(rows)
+    for compartment in compartments:
+        values = rows[compartment].astype(float).fillna(0.0).tolist()
+        axis.barh(
+            names, values, left=left,
+            label=compartment.removeprefix("pct_").replace("_", " "),
+        )
+        left = [a + b for a, b in zip(left, values)]
+    axis.set_xlabel("percent of applied dose at end of exposure")
+    axis.set_title(
+        "Seepage depth profile (PREDICTED_SEEPAGE_MODEL)\n"
+        "compartment model, not a Franz-cell measurement", fontsize=10
+    )
+    axis.legend(fontsize=8, ncol=2)
+    return _save(fig, path, dpi)
+
+
 FIGURE_BUILDERS: dict[str, Callable[..., Path | None]] = {
     "ranked_affinity": ranked_affinity,
     "score_distributions": score_distributions,
@@ -577,6 +757,9 @@ FIGURE_BUILDERS: dict[str, Callable[..., Path | None]] = {
     "binding_energy_matrix": binding_energy_matrix,
     "marker_modulation_panel": marker_modulation_panel,
     "safety_alerts_heatmap": safety_alerts_heatmap,
+    "chi2_contingency_heatmap": chi2_contingency_heatmap,
+    "surface_film_scorecard": surface_film_scorecard_figure,
+    "seepage_depth_profile": seepage_depth_profile_figure,
 }
 
 
