@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 
@@ -60,7 +60,11 @@ class PipelineResult:
 
 
 def _merge_without_collisions(
-    left: pd.DataFrame, right: pd.DataFrame, *, on: Sequence[str], how: str = "left"
+    left: pd.DataFrame,
+    right: pd.DataFrame,
+    *,
+    on: Sequence[str],
+    how: Literal["left", "right", "outer", "inner"] = "left",
 ) -> pd.DataFrame:
     """Left-join ``right`` onto ``left``, keeping the left frame's value for shared columns.
 

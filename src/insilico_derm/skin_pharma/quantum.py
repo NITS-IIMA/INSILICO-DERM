@@ -27,7 +27,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from rdkit import Chem
-from rdkit.Chem import AllChem, rdMolDescriptors
+from rdkit.Chem import AllChem
 
 from insilico_derm.chem.io import Ligand
 from insilico_derm.logging_utils import get_logger
@@ -157,6 +157,23 @@ def _xtb_frontier(mol: Chem.Mol, *, charge: int = 0, timeout_s: int = 300) -> di
     return None
 
 
+def _valence_electrons(mol: Chem.Mol) -> int:
+    """Total valence electrons, counted from the periodic table.
+
+    ``rdMolDescriptors.CalcNumValenceElectrons`` only appeared in later RDKit releases, and the
+    version resolved on Python 3.10 does not carry it. Summing each atom's outer-shell count
+    from the periodic table gives the same answer on every version, so this does not depend on
+    which RDKit a user happens to get.
+    """
+    table = Chem.GetPeriodicTable()
+    total = 0
+    for atom in mol.GetAtoms():
+        total += table.GetNOuterElecs(atom.GetAtomicNum())
+        total += atom.GetTotalNumHs()  # implicit hydrogens each contribute one
+        total -= atom.GetFormalCharge()
+    return int(total)
+
+
 def quantum_descriptors(
     mol: Chem.Mol, *, name: str = "ligand", enable_external: bool = False
 ) -> dict[str, Any]:
@@ -165,7 +182,7 @@ def quantum_descriptors(
         "ingredient": name,
         "dipole_moment_debye": round(_gasteiger_dipole(mol), 3),
         "polarizability_a3": round(_polarizability(mol), 2),
-        "n_valence_electrons": int(rdMolDescriptors.CalcNumValenceElectrons(mol)),
+        "n_valence_electrons": _valence_electrons(mol),
     }
     external: dict[str, float] | None = None
     if enable_external:

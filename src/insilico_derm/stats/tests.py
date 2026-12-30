@@ -225,18 +225,18 @@ def compare_groups(
             effect_name = "rank_biserial_r"
         posthoc = pd.DataFrame()
     else:
-        values = list(groups.values())
+        group_arrays: list[np.ndarray] = list(groups.values())
         if normal:
             try:
-                res = stats.alexandergovern(*values)
+                res = stats.alexandergovern(*group_arrays)
                 statistic = float(res.statistic)
                 pvalue = float(res.pvalue)
                 test = "Welch ANOVA (Alexander-Govern)"
             except Exception:  # pragma: no cover - scipy fallback
-                res = stats.f_oneway(*values)
+                res = stats.f_oneway(*group_arrays)
                 statistic, pvalue = float(res.statistic), float(res.pvalue)
                 test = "One-way ANOVA"
-            effect, effect_name = _eta_squared(values), "eta_squared"
+            effect, effect_name = _eta_squared(group_arrays), "eta_squared"
             posthoc = _tukey(groups)
             return GroupComparison(
                 variable=value_column, grouping=group_column, groups=names,
@@ -245,10 +245,10 @@ def compare_groups(
                 p_value=pvalue, effect_size=effect, effect_size_name=effect_name,
                 posthoc=posthoc, notes=notes,
             )
-        res = stats.kruskal(*values)
+        res = stats.kruskal(*group_arrays)
         test = "Kruskal-Wallis H"
         effect = _epsilon_squared(
-            float(res.statistic), sum(len(v) for v in values), len(values)
+            float(res.statistic), sum(len(v) for v in group_arrays), len(group_arrays)
         )
         effect_name = "epsilon_squared"
         posthoc = _pairwise_mannwhitney(groups)
