@@ -6,7 +6,7 @@ for a change is: **can a reader tell exactly what was computed and how much to t
 ## Getting set up
 
 ```bash
-git clone https://github.com/NITS-IIMA/insilico-derm.git
+git clone https://github.com/NITS-IIMA/INSILICO-DERM.git
 cd insilico-derm
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[all]"

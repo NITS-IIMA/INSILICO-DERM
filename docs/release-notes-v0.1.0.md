@@ -86,33 +86,3 @@ All outputs are *in silico* screening proxies for R&D prioritisation. They do no
 TG 404/439/431 (irritation and corrosion), TG 442C (DPRA), TG 442D (KeratinoSens), TG 442E
 (h-CLAT), TG 432 (3T3 NRU phototoxicity), ICH S10, validated *in vitro* ELISA/DCFDA assays, or
 human patch testing.
-
----
-
-## Pre-push verification
-
-Run before creating the repository and pushing. Results recorded on 2026-12-30:
-
-| # | Check | Command | Result |
-| --- | --- | --- | --- |
-| 1 | Working tree clean | `git status --short` | clean, nothing staged |
-| 1 | Commits on branch | `git log --oneline -n 5` | 3 commits |
-| 1 | No secrets or artifacts tracked | `git ls-files \| grep -Ei '\.env\|credential\|secret\|\.key\|\.pem\|reports/'` | none; 77 files, largest 36 KB |
-| 2 | Lint | `ruff check .` | All checks passed |
-| 2 | Type check | `mypy src` | no issues in 43 source files |
-| 2 | Tests | `pytest` | 215 passed |
-| 3 | Mock badge | top of `README.md` | present (line 19) |
-| 3 | Licence | `LICENSE` | MIT, committed |
-| 3 | Protocol examples | `docs/protocol.md` | dexamethasone and withanolide notes committed |
-| 4 | Demo fixtures reproducible | `python scripts/make_demo_receptors.py --check` | all 8 match the generator |
-
-Remaining steps, once the empty repository exists at `NITS-IIMA/insilico-derm`:
-
-```bash
-git remote add origin https://github.com/NITS-IIMA/INSILICO-DERM.git
-git branch -M main
-git push -u origin main
-```
-
-Then confirm GitHub Actions passes on `main`, and tag as a pre-release so downstream users know
-this ships with the mock engine rather than validated Vina or GNINA benchmarks.
