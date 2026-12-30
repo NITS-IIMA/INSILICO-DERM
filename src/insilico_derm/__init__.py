@@ -1,4 +1,4 @@
-"""insilico-derm: AI-assisted in silico docking and dermo-cosmetic skin pharmacology."""
+"""insilico-derm: machine-learning-assisted in silico docking and dermo-cosmetic skin pharmacology."""
 
 from __future__ import annotations
 

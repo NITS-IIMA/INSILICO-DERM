@@ -5,11 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "insilico-derm"
 version = "0.1.0"
-description = "AI-assisted in silico molecular docking, dermo-cosmetic skin-layer pharmacology, ADME/T and cosmetic safety profiling with automated statistical reporting."
+description = "Machine-learning-assisted in silico molecular docking, dermo-cosmetic skin-layer pharmacology, ADME/T and cosmetic safety profiling with automated statistical reporting."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
-authors = [{ name = "insilico-derm contributors" }]
+authors = [
+  { name = "Nitin B.", email = "agmpbl17.nitinb@iima.ac.in" },
+]
 keywords = ["docking", "cheminformatics", "cosmetics", "dermatology", "ADMET", "safety"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -60,8 +62,11 @@ all = ["insilico-derm[docking,ml,reports,dev]"]
 insilico-derm = "insilico_derm.cli:app_main"
 
 [project.urls]
-Homepage = "https://github.com/NITS-IIMA/insilico-derm"
-Documentation = "https://github.com/NITS-IIMA/insilico-derm/blob/main/docs/protocol.md"
+Homepage = "https://github.com/NITS-IIMA/INSILICO-DERM"
+Repository = "https://github.com/NITS-IIMA/INSILICO-DERM"
+Documentation = "https://github.com/NITS-IIMA/INSILICO-DERM/blob/main/docs/protocol.md"
+Issues = "https://github.com/NITS-IIMA/INSILICO-DERM/issues"
+Changelog = "https://github.com/NITS-IIMA/INSILICO-DERM/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -1,0 +1,10 @@
+include LICENSE
+include README.md
+include CHANGELOG.md
+include CITATION.cff
+include environment.yml
+include src/insilico_derm/py.typed
+recursive-include configs *.yaml
+recursive-include docs *.md
+recursive-include examples *.sh
+recursive-include data/demo *.csv *.pdb

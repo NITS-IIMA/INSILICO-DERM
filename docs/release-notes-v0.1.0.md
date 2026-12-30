@@ -13,7 +13,7 @@
 
 ## Overview
 
-`insilico-derm` v0.1.0 is an open-source, config-driven Python pipeline for AI-assisted *in
+`insilico-derm` v0.1.0 is an open-source, config-driven Python pipeline for machine-learning-assisted *in
 silico* molecular docking, dermo-cosmetic skin-layer penetration modelling, ADME/T and cosmetic
 safety alert screening, and automated statistical reporting.
 
@@ -109,7 +109,7 @@ Run before creating the repository and pushing. Results recorded on 2026-12-30:
 Remaining steps, once the empty repository exists at `NITS-IIMA/insilico-derm`:
 
 ```bash
-git remote add origin https://github.com/NITS-IIMA/insilico-derm.git
+git remote add origin https://github.com/NITS-IIMA/INSILICO-DERM.git
 git branch -M main
 git push -u origin main
 ```
