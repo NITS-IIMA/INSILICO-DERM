@@ -7,7 +7,7 @@ verbatim into the report bundle so any result can be regenerated.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -205,6 +205,49 @@ class SolvationConfig(_Base):
     minimise_pose: bool = True
 
 
+class Stage2Config(_Base):
+    """Stage 2 of the funnel: ask a second opinion about a pose that Stage 1 liked.
+
+    Nothing here changes a docking score. Each of these stages asks a different question of
+    the same geometry, and all three answers are reported beside the docking score rather
+    than in place of it:
+
+    ``rescoring_functions``
+        Vina-family scoring functions to re-evaluate the pose with. ``vinardo`` is a separate
+        reparameterisation of the same binary, so it costs nothing to install and nothing to
+        run; where it and Vina rank differently, the ranking belongs to the function. ``ad4``
+        scores against AutoGrid maps rather than a receptor and therefore needs
+        ``ad4_maps_prefix``; without it the stage says so instead of erroring per pose.
+    ``pose_checks``
+        PoseBusters plausibility checks. A pose that interpenetrates its receptor can score
+        well *because* of the overlap, so in a funnel that promotes on score this is the
+        failure most likely to be promoted.
+    ``gnina``
+        CNN pose scoring. Needs an external binary this package does not install; set
+        ``gnina_fixture_dir`` instead to read a stand-in file, which is how CI exercises it.
+    """
+
+    enabled: bool = False
+    #: How many poses per ligand and target to carry into Stage 2, best score first.
+    max_poses_per_target: int = Field(default=1, ge=1, le=20)
+    retain_pose_files: bool = True
+    rescoring_functions: list[Literal["vina", "vinardo", "ad4"]] = Field(
+        default_factory=lambda: cast("list[Literal['vina', 'vinardo', 'ad4']]", ["vinardo"])
+    )
+    ad4_maps_prefix: Path | None = None
+    vina_binary: Path | None = None
+    #: Flag a pose whose rescored value differs from the docking score by more than this.
+    disagreement_kcal_mol: float = Field(default=2.0, gt=0)
+    pose_checks: bool = True
+    pose_check_config: Literal["mol", "dock"] = "dock"
+    gnina: bool = False
+    gnina_binary: Path | None = None
+    gnina_fixture_dir: Path | None = None
+    gnina_cnn_scoring: Literal["none", "rescore", "refinement", "all"] = "rescore"
+    #: Below this CNN pose score the network does not recognise the geometry as a binding mode.
+    gnina_low_confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
 class BenchmarkConfig(_Base):
     """Redocking and decoy-enrichment validation of the docking setup itself."""
 
@@ -336,6 +379,7 @@ class RunConfig(_Base):
     docking: DockingConfig = Field(default_factory=DockingConfig)
     rescore: RescoreConfig = Field(default_factory=RescoreConfig)
     solvation: SolvationConfig = Field(default_factory=SolvationConfig)
+    stage2: Stage2Config = Field(default_factory=Stage2Config)
     benchmark: BenchmarkConfig = Field(default_factory=BenchmarkConfig)
     redock: RedockConfig = Field(default_factory=RedockConfig)
     admet: AdmetConfig = Field(default_factory=AdmetConfig)

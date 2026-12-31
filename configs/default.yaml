@@ -107,6 +107,25 @@ prep_ion:
   epik_path: null
   moka_path: null
 
+stage2:
+  # Stage 2 of the funnel: a second opinion about the poses Stage 1 liked. Nothing here
+  # changes a docking score; every answer is reported beside it.
+  enabled: false
+  max_poses_per_target: 1            # best score first
+  retain_pose_files: true            # also write each pose as an SDF, via meeko
+  rescoring_functions:               # vina | vinardo | ad4 -- ad4 needs ad4_maps_prefix,
+  - vinardo                          # because it scores against AutoGrid maps, not a receptor
+  ad4_maps_prefix: null
+  vina_binary: null                  # defaults to PATH, then the install-deps location
+  disagreement_kcal_mol: 2.0         # flag a pose this far from its docking score
+  pose_checks: true                  # PoseBusters plausibility checks
+  pose_check_config: dock            # mol = ligand alone | dock = also against the receptor
+  gnina: false                       # CNN pose scoring; needs an external binary
+  gnina_binary: null
+  gnina_fixture_dir: null            # read stand-in output instead of running gnina
+  gnina_cnn_scoring: rescore         # rescore keeps the docked geometry fixed
+  gnina_low_confidence: 0.5
+
 solvation:
   backend: none                      # none | openmm_gbsa
   solvent_model: obc2                # obc1 | obc2 | hct | gbn | gbn2

@@ -57,6 +57,12 @@ class DockingResult:
     log: str = ""
     provenance: str = "DOCKED"
     warnings: list[str] = field(default_factory=list)
+    #: Files the engine wrote, kept so a second stage can re-read the pose it scored. Without
+    #: these, every rescoring stage reports "no pose on disk" however correct its physics is,
+    #: which is what happened before they were recorded.
+    receptor_pdb: Path | None = None
+    receptor_pdbqt: Path | None = None
+    poses_file: Path | None = None
 
     @property
     def best(self) -> Pose:

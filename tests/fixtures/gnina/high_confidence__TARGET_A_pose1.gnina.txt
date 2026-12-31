@@ -1,0 +1,9 @@
+SYNTHETIC TEST DATA - not a recording of any gnina run. Hand-written to exercise
+gnina.parse_gnina_output; the values below are invented and describe no real molecule.
+Case: one pose, every quantity present, CNN pose score above the confidence floor.
+
+Affinity: -7.14153 (kcal/mol)
+RMSD: 0.00000
+CNNscore: 0.78412
+CNNaffinity: 6.21580
+CNNvariance: 0.04117

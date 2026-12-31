@@ -234,6 +234,11 @@ class _VinaFamilyEngine(DockingEngine):
             engine_version=self.version(),
             log=result.stdout[-4000:],
             provenance="DOCKED",
+            receptor_pdb=work_dir / f"{receptor.name}.pdb",
+            receptor_pdbqt=(
+                receptor_file if self.output_format == "pdbqt" else None
+            ),
+            poses_file=out_file,
         )
 
 
