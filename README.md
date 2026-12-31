@@ -616,30 +616,36 @@ Three guard rules keep that table honest, and each has a regression test:
 
 ## Ionic complexes, polyelectrolytes and what each stage can support
 
-A chitosan salt is a polydisperse polycation paired with a small organic acid. It has no single
-structure, no single molecular weight, and no single protonation state. Screening it as though it
-were one molecule produces numbers that look like everything else in the table and mean nothing,
-so this package refuses to do that. Instead a salt is screened **component-resolved**:
+A biopolymer salt is a polydisperse polyelectrolyte paired with a small counter-ion. It has no
+single structure, no single molecular weight, and no single protonation state. Screening it as
+though it were one molecule produces numbers that look like everything else in the table and mean
+nothing, so this package refuses to do that. Instead a salt is screened **component-resolved**.
+
+The worked example below uses a cationic polysaccharide salt, since that is the hardest case — a
+polycation whose charge is pH-dependent, paired with an acid that is itself ionisable — but the
+same treatment applies to any polydisperse polyelectrolyte: chitosan, hyaluronate, alginate,
+carrageenan, pectin, cationic cellulose derivatives, and any ingredient supplied as a salt rather
+than as a single molecule.
 
 | Species | What it stands for | What it supports |
 | --- | --- | --- |
-| Repeat unit, free base and ammonium | one glucosamine unit of the chain | pocket occupancy of the monomer, nothing about the chain |
-| Anomerically capped in-chain mimic | a unit with its glycosidic linkages blocked | chain context, still monomeric |
-| Residual *N*-acetyl unit | the fraction left undeacetylated | the chemistry the DDA leaves behind |
+| Repeat unit, free base and ionised | one monomer unit of the chain | pocket occupancy of the monomer, nothing about the chain |
+| Capped in-chain mimic | a unit with its linkages blocked, for a polysaccharide the anomeric position | chain context, still monomeric |
+| Residual unmodified unit | the fraction the modification step left behind, e.g. undeacetylated *N*-acetyl units | the chemistry that survives incomplete substitution |
 | DP2 dimer | the shortest real oligomer | a chain-length probe |
-| Counter-ion, neutral and anionic | the acid as supplied and as dissociated | the counter-ion's own target engagement |
+| Counter-ion, neutral and ionised | the counter-ion as supplied and as dissociated | the counter-ion's own target engagement |
 | Reference anchors | known binders and a negative control | whether the setup recovers what it should |
 | **The intact salt** | the ingredient as supplied | **film and conditioning only** |
 
 Run them with an `entity_type` column in the ligand file (`small_molecule`, `counter_ion`,
 `repeat_unit`, `oligomer`, `polyelectrolyte_salt`, `polymer`, `reference`). That declaration is
-authoritative — a repeat unit is indistinguishable from an ordinary small sugar by structure
-alone, so nothing but the declaration can tell them apart — and `tables/scope_matrix.csv` states,
+authoritative — a repeat unit is indistinguishable from an ordinary small molecule of the same
+class by structure alone, so nothing but the declaration can tell them apart — and `tables/scope_matrix.csv` states,
 per species and per stage, what the run is and is not entitled to say.
 
 Both counter-ion forms are screened deliberately. AutoDock Vina's scoring function has no explicit
-electrostatic or desolvation term and reads no partial charges, so docking the acid and the anion
-shows the size of that blind spot directly rather than leaving it implicit. Where the two scores
+electrostatic or desolvation term and reads no partial charges, so docking the neutral and the
+ionised form shows the size of that blind spot directly rather than leaving it implicit. Where the two scores
 are identical, check `tables/charge_collapse_audit.csv` before reading anything into it: Open
 Babel's `-p 7.4` re-assigns protonation and will have produced the same file twice.
 
@@ -657,9 +663,9 @@ insilico-derm prep-ion doctor
 ## Surface film, conditioning and seepage
 
 Two stages exist because a polymeric ingredient's declared function usually is not receptor
-binding. Chitosan salicylate and chitosan lactate are INCI-listed with purely physicochemical
-functions — film forming, skin conditioning, antioxidant, hair fixing — so a null receptor panel
-is not evidence against them; it is evidence that the panel was the wrong instrument.
+binding. Biopolymer salts are typically INCI-listed with purely physicochemical functions — film
+forming, skin conditioning, antioxidant, hair fixing, humectancy — so a null receptor panel is not
+evidence against them; it is evidence that the panel was the wrong instrument.
 
 **`surface-film`** takes formulation inputs rather than molecular descriptors: the Mn/Mw
 distribution and its PDI, degree of deacetylation, counter-ion chemistry, formulation pH, solids
