@@ -176,18 +176,22 @@ def score_pose(
             f"unknown scoring function {scoring!r}; expected one of "
             f"{', '.join(RESCORING_FUNCTIONS)}"
         )
+    # Checked before the binary is resolved, because this is a fact about the request and not
+    # about the environment. The other way round, a machine without Vina reports the missing
+    # binary for an ad4 call that could never have run even with it, and installing Vina then
+    # turns a clear refusal into a second, different one.
+    if scoring == "ad4" and maps_prefix is None:
+        raise RescoringUnavailable(
+            "the ad4 scoring function scores against AutoGrid affinity maps, not against a "
+            "receptor structure: AutoDock Vina refuses '--receptor' with '--scoring ad4'. "
+            "Supply maps_prefix pointing at maps produced by AutoGrid4, or rescore with "
+            "vinardo, which needs nothing beyond the receptor already prepared here"
+        )
     executable = resolve_vina_binary(binary)
     pose_pdbqt = Path(pose_pdbqt)
     command = [str(executable), "--ligand", str(pose_pdbqt), "--score_only",
                "--scoring", scoring, "--autobox"]
     if scoring == "ad4":
-        if maps_prefix is None:
-            raise RescoringUnavailable(
-                "the ad4 scoring function scores against AutoGrid affinity maps, not against a "
-                "receptor structure: AutoDock Vina refuses '--receptor' with '--scoring ad4'. "
-                "Supply maps_prefix pointing at maps produced by AutoGrid4, or rescore with "
-                "vinardo, which needs nothing beyond the receptor already prepared here"
-            )
         command += ["--maps", str(maps_prefix)]
     else:
         command += ["--receptor", str(Path(receptor_pdbqt))]

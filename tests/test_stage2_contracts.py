@@ -234,6 +234,30 @@ def test_ad4_is_refused_without_maps_rather_than_failing_per_pose(tmp_path: Path
     assert row["provenance"] == "NOT_APPLICABLE"
 
 
+def test_ad4_is_refused_the_same_way_on_a_machine_without_vina(tmp_path: Path) -> None:
+    """The refusal is a fact about the request, so a missing binary must not mask it.
+
+    Checked the other way round, a machine without Vina reports the missing binary for an
+    ad4 call that could never have run even with it, and installing Vina turns a clear
+    refusal into a second, different one. CI is exactly that machine.
+    """
+    results = rescore_poses_with(
+        [
+            {
+                "ligand": "aspirin", "target": "TARGET_A", "pose_rank": 1,
+                "docking_dg_kcal_mol": -7.1,
+                "receptor_pdbqt": str(tmp_path / "receptor.pdbqt"),
+                "pose_pdbqt": str(tmp_path / "pose.pdbqt"),
+            }
+        ],
+        scoring_functions=("ad4",),
+        binary=tmp_path / "no-vina-here",
+    )
+    assert results[0].status == "skipped"
+    assert "AutoGrid" in results[0].reason
+    assert "not found" not in results[0].reason
+
+
 def test_an_unknown_scoring_function_is_refused_before_any_work() -> None:
     assert "vinardo" in RESCORING_FUNCTIONS
     with pytest.raises(ValueError, match="unknown scoring function"):
