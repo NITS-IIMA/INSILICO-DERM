@@ -109,11 +109,43 @@ safety:
   uv_epsilon_cutoff: 1000.0          # L mol^-1 cm^-1, ICH S10 / OECD TG 432 triage
   quantum: false                     # enable xtb/psi4 adapter if installed
 
+# With a real engine the charge state that is docked is a real decision, not a formality.
+# preserve_input keeps the submitted ionisation and lets a paired acid / conjugate base stay
+# distinct; obabel_ph74 would re-assign protonation and collapse them into one input.
+prep_ion:
+  enabled: true
+  charge_mode: preserve_input
+  ph: 5.5                            # skin surface; the viable layers sit at 7.4
+  ph_tolerance: 1.0
+  collapse_policy: fail              # stop the run if two charge states collapse
+  writer: auto                       # meeko where available, which is what preserves the charge
+
+# Vina's function carries no electrostatic or desolvation term. For charged species that is the
+# dominant interaction, so set a backend here and the report shows both numbers side by side.
+# Run `insilico-derm prep-ion doctor` to see whether one is installed.
+solvation:
+  backend: none                      # none | openmm_gbsa | amber_mmgbsa
+  solvent_model: GBn2
+  max_poses_per_target: 1
+
+benchmark:
+  redock: false                      # a screen with no redocking result has no error bar
+  enrichment: false
+  rmsd_threshold: 2.0
+  decoys_per_active: 50
+  min_actives: 5
+  cache_dir: .cache/benchmark
+
 stats:
   alpha: 0.05
   correction: fdr_bh                 # fdr_bh | bonferroni | holm | none
   bootstrap_iterations: 2000
   group_by: class                    # ligand metadata column used for group comparisons
+  chi_square:
+    enabled: true
+    pairs: []
+    exact_fallback: true
+    heatmap: true
 
 reports:
   formats: [markdown, html, csv, json]
@@ -121,3 +153,5 @@ reports:
   figures: true
   figure_format: png
   dpi: 200
+  single_document: true
+  combined_scope_matrix: true

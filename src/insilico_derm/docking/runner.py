@@ -99,10 +99,17 @@ class DockingRunner:
         *,
         engine: DockingEngine | None = None,
         work_dir: Path | None = None,
+        charge_mode: str = "obabel_ph74",
+        ligand_writer: str = "auto",
+        keep_pose_files: bool = False,
     ) -> None:
         self.cfg = docking_config
         self.prep = prep_config or PrepConfig()
-        self.engine = engine or get_engine(docking_config.engine, docking_config.binary)
+        self.engine = engine or get_engine(
+            docking_config.engine, docking_config.binary,
+            charge_mode=charge_mode, ligand_writer=ligand_writer,
+            keep_pose_files=keep_pose_files,
+        )
         self._tmp: tempfile.TemporaryDirectory[str] | None = None
         if work_dir is None:
             self._tmp = tempfile.TemporaryDirectory(prefix="insilico-derm-dock-")

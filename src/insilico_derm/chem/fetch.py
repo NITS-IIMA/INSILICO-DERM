@@ -357,7 +357,24 @@ def fetch_panel_structures(
     records: list[FetchRecord] = []
     for target in selected:
         site_residues = [str(r).upper() for r in (getattr(target, "site_residues", None) or ())]
-        cofactors = sorted({r for r in site_residues if r in STRUCTURAL_COFACTORS})
+        # A cofactor is retained when the panel names it in site_residues OR declares it in
+        # required_cofactors. The second route exists because the catalytic zinc of a
+        # metalloproteinase is part of its active site whether or not someone remembered to
+        # list it among the residues: MMP-3 and MMP-9 shipped without it, so preparation
+        # stripped the metal that defines the site and every pose was docked into an apo
+        # pocket.
+        declared = [
+            str(c).upper() for c in (getattr(target, "required_cofactors", None) or ())
+        ]
+        cofactors = sorted(
+            {r for r in site_residues if r in STRUCTURAL_COFACTORS} | set(declared)
+        )
+        missing = [c for c in declared if c not in STRUCTURAL_COFACTORS]
+        if missing:
+            LOGGER.debug(
+                "%s: retaining declared cofactor(s) %s that are not in the standard list",
+                target.id, ", ".join(missing),
+            )
         record = fetch_target_structure(
             target.id,
             getattr(target, "pdb_id", None),
