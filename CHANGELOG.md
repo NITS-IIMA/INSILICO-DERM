@@ -10,9 +10,11 @@ multi-compartment permeation into one reproducible pipeline, and adds the statis
 provenance machinery needed to report all four side by side without blurring what each one can
 support.
 
-The release was driven by a real screen of two chitosan salts — a polydisperse polycation paired
-with a small organic acid — which is the chemistry that exposes every place where a
-small-molecule pipeline quietly produces a number it cannot justify.
+The release was driven by real screens of biopolymer salts — a polydisperse polyelectrolyte paired
+with a small organic counter-ion — which is the chemistry that exposes every place where a
+small-molecule pipeline quietly produces a number it cannot justify. It applies to chitosan,
+hyaluronate, alginate, carrageenan, pectin and the cationic cellulose derivatives alike, and to
+any ingredient supplied as a salt rather than as a single molecule.
 
 ### Added
 
