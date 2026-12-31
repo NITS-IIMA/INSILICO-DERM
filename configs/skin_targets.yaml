@@ -95,7 +95,8 @@ targets:
   - macrophage
   process: nfkb_signalling
   marker: TNF_ALPHA
-  reference_ligand: 1S9
+  reference_ligand: 'KSA'
+  reference_ligand_note: Verified against 4KIK - the deposited ATP-site ligand is K-252a (KSA).
   site_center:
   - 49.66
   - 32.02
@@ -139,7 +140,9 @@ targets:
   - macrophage
   process: eicosanoid_inflammation
   marker: TNF_ALPHA
-  reference_ligand: ID8
+  reference_ligand: 'RCX'
+  reference_ligand_note: Verified against 5KIR - the deposited active-site ligand is rofecoxib (RCX). COH is
+    the cobalt protoporphyrin IX heme analogue, a cofactor rather than a pose to reproduce.
   site_center:
   - 20.51
   - 3.1
@@ -182,7 +185,10 @@ targets:
   - endothelial_cell
   process: ros_generating_enzyme
   marker: ROS
-  reference_ligand: TEI
+  reference_ligand: 'QUE'
+  reference_ligand_note: Verified against 3NVY - QUE (quercetin) is the inhibitor in the active site. ZXF is the
+    molybdopterin cofactor and FAD/FES the flavin and iron-sulfur cofactors; all three are retained
+    rather than redocked.
   site_center:
   - 35.2
   - 19.93
@@ -193,6 +199,10 @@ targets:
   - PHE914
   - THR1010
   positive_control: Febuxostat
+  required_cofactors:
+  - ZXF
+  - FAD
+  - FES
   pocket_tractability: cavity
 - id: NOX4
   name: NADPH oxidase 4 dehydrogenase domain (homology-ready)
@@ -219,7 +229,8 @@ targets:
   - fibroblast
   process: ecm_collagen_degradation
   marker: MMP1
-  reference_ligand: null
+  reference_ligand: 'RS2'
+  reference_ligand_note: Verified against 966C - a hydroxamate inhibitor (RS2) sits in the catalytic site.
   site_center:
   - 13.12
   - -4.93
@@ -244,7 +255,8 @@ targets:
   - fibroblast
   process: ecm_collagen_degradation
   marker: MMP1
-  reference_ligand: null
+  reference_ligand: 'DPS'
+  reference_ligand_note: Verified against 1CIZ - an indole-piperidine inhibitor (DPS) is deposited.
   site_center:
   - 24.39
   - 44.31
@@ -270,7 +282,8 @@ targets:
   - macrophage
   process: ecm_collagen_degradation
   marker: MMP1
-  reference_ligand: null
+  reference_ligand: 'L29'
+  reference_ligand_note: Verified against 4H82 - a bis-sulfonamide inhibitor (L29) is deposited.
   site_center:
   - 2.14
   - 1.45
@@ -297,7 +310,8 @@ targets:
   - melanocyte
   process: pigmentation
   marker: null
-  reference_ligand: TRO
+  reference_ligand: '0TR'
+  reference_ligand_note: Verified against 2Y9X - the deposited ligand is tropolone (0TR).
   site_center:
   - -9.12
   - -25.16
@@ -323,7 +337,9 @@ targets:
   - keratinocyte
   process: retinoid_signalling
   marker: null
-  reference_ligand: REA
+  reference_ligand: 'EQN'
+  reference_ligand_note: Verified against 3KMR - the deposited ligand is the synthetic retinoid EQN, not
+    retinoic acid itself.
   site_center:
   - -2.5
   - -6.92

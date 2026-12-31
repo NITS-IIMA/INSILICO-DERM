@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insilico-derm"
-version = "0.2.0"
+version = "0.2.1"
 description = "Machine-learning-assisted in silico molecular docking, dermo-cosmetic skin-layer pharmacology, ADME/T and cosmetic safety profiling with automated statistical reporting."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,7 +36,10 @@ dependencies = [
 docking = [
   "biopython>=1.81",
   "openbabel-wheel>=3.1",  # prebuilt Open Babel, ships the obabel CLI
-  "meeko>=0.5",            # RDKit -> PDBQT, removes Open Babel from the ligand path
+  # Upper bound deliberate: 0.9 moved the PDBQT writer, and the writer here keeps a
+  # PDBQTWriterLegacy fallback for exactly that reason. Lift the bound once the newer writer
+  # is covered by a test rather than by a try/except.
+  "meeko>=0.6,<0.10",      # RDKit -> PDBQT, removes Open Babel from the ligand path
   "gemmi>=0.6",            # structure parsing used by meeko
 ]
 ml = ["scikit-learn>=1.3"]
@@ -44,11 +47,25 @@ ml = ["scikit-learn>=1.3"]
 # (Molecular Discovery) are licensed desktop tools and cannot be declared here: their batch
 # exports are imported instead. Without any of these the pipeline still runs, and says in the
 # report which path it took.
-speciation = ["dimorphite-dl>=1.3"]
+# Molscrub first: it is written alongside Meeko, so a state it produces reaches
+# MoleculePreparation as a molecule rather than as a SMILES string to re-parse. Dimorphite-DL
+# second, for enumerating every state that coexists across a pH window. The 2.1 floor is not
+# cosmetic: the callable is `protonate_smiles`, which no 1.x release provides, and `>=1.3`
+# could never resolve at all because the last 1.x release is 1.2.5.
+speciation = [
+  "molscrub>=0.3.2",
+  "dimorphite-dl>=2.1",
+]
+# OpenMM ships manylinux wheels from 8.2 onwards, so the implicit-solvent backend is now
+# pip-installable. openff-toolkit, which types an arbitrary ligand, requires Python 3.12 and is
+# therefore gated. openmmforcefields - which supplies the SMIRNOFF residue-template generator -
+# is deliberately absent: its only PyPI release is a yanked source distribution and its GAFF
+# path pulls AmberTools, which is conda-only. Without it the backend still rescores a ligand
+# the Amber force field can type, and says so rather than failing somewhere inside
+# createSystem. conda install -c conda-forge openmmforcefields
 solvation = [
-  # OpenMM and openff-toolkit are conda-forge packages; pip cannot install them reliably on a
-  # clean machine, so they are listed for documentation and `prep-ion doctor` reports whether
-  # they are importable. conda install -c conda-forge openmm openff-toolkit
+  "openmm>=8.6",
+  "openff-toolkit>=0.16; python_version>='3.12'",
 ]
 reports = [
   "scipy>=1.11",
@@ -67,7 +84,11 @@ dev = [
   "types-PyYAML",
   "pandas-stubs",
 ]
-all = ["insilico-derm[docking,ml,reports,dev]"]
+# `speciation` belongs here: it was omitted in 0.2.0, so CI never installed either open
+# speciation backend and neither adapter was ever executed by a test. `solvation` stays out
+# because the OpenMM wheel is a several-hundred-megabyte download; a dedicated CI job installs
+# it instead, so the main matrix stays fast.
+all = ["insilico-derm[docking,ml,reports,speciation,dev]"]
 
 [project.scripts]
 insilico-derm = "insilico_derm.cli:app_main"

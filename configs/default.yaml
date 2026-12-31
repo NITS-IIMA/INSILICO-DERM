@@ -89,7 +89,11 @@ prep_ion:
   #                   paired acid / conjugate-base set survives to the docking input
   # obabel_ph74     - Open Babel re-assigns protonation; convenient, and it silently overrides
   #                   the input, collapsing paired charge states into identical files
-  # dimorphite_enum - Dimorphite-DL microstate enumeration (open-source)
+  # molscrub_states - Molscrub protonation/tautomer state, written alongside Meeko so the
+  #                   speciated molecule is the one written to PDBQT (open-source, preferred)
+  # dimorphite_enum - Dimorphite-DL microstate enumeration across a pH window (open-source)
+  # open_speciation - try molscrub, then dimorphite_dl, then the built-in estimator, and
+  #                   record which one answered
   # epik_ligprep    - Schrodinger Epik/LigPrep, with state penalties (licensed)
   # moka_speciation - Molecular Discovery MoKa (licensed)
   charge_mode: preserve_input
@@ -104,9 +108,10 @@ prep_ion:
   moka_path: null
 
 solvation:
-  backend: none                      # none | openmm_gbsa | amber_mmgbsa
-  solvent_model: GBn2                # GBn2 | OBC2 | HCT
+  backend: none                      # none | openmm_gbsa
+  solvent_model: obc2                # obc1 | obc2 | hct | gbn | gbn2
   max_poses_per_target: 1
+  minimise_pose: true               # relax the pose with heavy atoms restrained first
 
 benchmark:
   redock: false                      # symmetry-aware RMSD against the deposited pose

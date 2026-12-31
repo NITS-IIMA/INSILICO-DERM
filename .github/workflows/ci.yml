@@ -73,6 +73,29 @@ jobs:
           "$HOME/.insilico-derm/bin/vina" --version | grep -i "vina"
           insilico-derm doctor | grep -E "\[ok\] vina"
 
+  solvation:
+    name: Implicit-solvent backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install with the solvation extra
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[all,solvation]"
+      - name: OpenMM and the ligand typer are both importable
+        run: |
+          python -c "
+          import openmm, openff.toolkit
+          print('openmm', openmm.version.version, '/ openff-toolkit', openff.toolkit.__version__)"
+      - name: The three-point interaction energy runs against a real force field
+        run: pytest -q tests/test_phase0_contracts.py
+      - name: Doctor reports the backend as usable rather than guessing
+        run: insilico-derm prep-ion doctor
+
   demo-report:
     name: End-to-end demo report
     runs-on: ubuntu-latest

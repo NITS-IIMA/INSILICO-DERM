@@ -7,7 +7,7 @@ report all refer to the same decision about each species' ionisation state.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -21,6 +21,7 @@ from insilico_derm.prep_ion.adapters import (
     dimorphite_microstates,
     import_epik_states,
     import_moka_states,
+    molscrub_microstates,
 )
 from insilico_derm.prep_ion.speciation import (
     Microstate,
@@ -30,6 +31,9 @@ from insilico_derm.prep_ion.speciation import (
 )
 
 LOG = get_logger(__name__)
+
+#: A speciation backend: a molecule and a pH window in, microstates out, or AdapterUnavailable.
+_SpeciationBackend = Callable[[Chem.Mol, Sequence[float]], list[Microstate]]
 
 
 @dataclass(slots=True)
@@ -56,11 +60,33 @@ class SpeciationPlan:
         }
 
     def dominant_mol(self, ligand: str) -> Chem.Mol | None:
-        """The RDKit molecule for the dominant microstate, ready for a charge-aware writer."""
+        """The RDKit molecule for the dominant microstate, ready for a charge-aware writer.
+
+        The backend's own molecule is returned when it supplied one, so the state that was
+        speciated is the state that reaches Meeko. Only when a backend returned SMILES alone
+        is the molecule rebuilt from it.
+        """
         result = self.results.get(ligand)
         if result is None or result.dominant is None:
             return None
+        if result.dominant.mol is not None:
+            return result.dominant.mol
         return Chem.MolFromSmiles(result.dominant.smiles)
+
+    def backends_that_answered(self) -> dict[str, int]:
+        """How many species each backend actually speciated, by the dominant state's source.
+
+        ``backend_used`` records what was *asked for*; this records what *ran*. They differ
+        whenever a backend was unavailable and the built-in estimator took over, which is the
+        case the report has to be able to state plainly.
+        """
+        counts: dict[str, int] = {}
+        for result in self.results.values():
+            dominant = result.dominant
+            if dominant is None:
+                continue
+            counts[dominant.source] = counts.get(dominant.source, 0) + 1
+        return dict(sorted(counts.items()))
 
     def overridden(self) -> list[str]:
         """Species whose docked state differs from the one submitted."""
@@ -112,14 +138,32 @@ def _adapter_states(
             f"{name}: no imported {mode} record found; the built-in estimator was used instead"
         )
         return None
-    if mode == "dimorphite_enum":
-        try:
-            return dimorphite_microstates(mol, ph_window)
-        except AdapterUnavailable as exc:
-            message = f"{exc} The built-in Henderson-Hasselbalch estimator was used instead."
-            if message not in warnings:
-                warnings.append(message)
-            return None
+    if mode in ("molscrub_states", "dimorphite_enum", "open_speciation"):
+        chain: dict[str, tuple[tuple[str, _SpeciationBackend], ...]] = {
+            "molscrub_states": (("molscrub", molscrub_microstates),),
+            "dimorphite_enum": (("dimorphite_dl", dimorphite_microstates),),
+            "open_speciation": (
+                ("molscrub", molscrub_microstates),
+                ("dimorphite_dl", dimorphite_microstates),
+            ),
+        }
+        failures: list[str] = []
+        for backend_name, call in chain[mode]:
+            try:
+                states = call(mol, ph_window)
+            except AdapterUnavailable as exc:
+                failures.append(f"{backend_name}: {exc}")
+                continue
+            if states:
+                return states
+            failures.append(f"{backend_name}: returned no microstate")
+        message = (
+            f"no open speciation backend answered for {mode} ({'; '.join(failures)}). The "
+            f"built-in Henderson-Hasselbalch estimator was used instead."
+        )
+        if message not in warnings:
+            warnings.append(message)
+        return None
     if mode in ("epik_ligprep", "moka_speciation"):
         message = (
             f"{mode} needs a licensed installation or a batch export to import "
@@ -164,7 +208,9 @@ def plan_speciation(
         backend = {
             "preserve_input": "input_structure",
             "obabel_ph74": "obabel",
+            "molscrub_states": "molscrub",
             "dimorphite_enum": "dimorphite_dl",
+            "open_speciation": "molscrub_then_dimorphite_dl",
             "epik_ligprep": "epik",
             "moka_speciation": "moka",
         }.get(mode, "builtin")

@@ -8,8 +8,17 @@ installed and licensed, imports their batch output when they are not reachable f
 falls back to the built-in estimator otherwise. Every fallback is recorded in the run, so a
 report never implies a licensed calculation that did not happen.
 
-Open-source path: Dimorphite-DL for protomer enumeration, Meeko for RDKit-to-PDBQT conversion
-that preserves the state it is given, Open Babel only where a receptor needs converting.
+Open-source path: Molscrub first for protonation and tautomer states, Dimorphite-DL second for
+protomer enumeration across a pH window, Meeko for RDKit-to-PDBQT conversion that preserves the
+state it is given, Open Babel only where a receptor needs converting.
+
+Availability is probed, not imported
+------------------------------------
+Every ``*_available()`` function here runs one known molecule through the backend instead of
+testing that the module imports. An import check cannot tell a working backend from one whose
+entry point has moved: both import cleanly, and only one of them produces a state. Reporting
+the second as ready is worse than reporting it as missing, because the run then falls back to
+the built-in estimator while the operator believes an external backend was used.
 """
 
 from __future__ import annotations
@@ -19,6 +28,8 @@ import shutil
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import lru_cache
+from importlib import import_module
 from pathlib import Path
 from typing import Any
 
@@ -54,13 +65,144 @@ class AdapterStatus:
         }
 
 
-# --------------------------------------------------------------------------- Dimorphite-DL
-def dimorphite_available() -> bool:
+# ------------------------------------------------------------------------------- Molscrub
+def _molscrub_entry_point() -> Any:
+    """Return Molscrub's ``Scrub`` class, or raise :class:`AdapterUnavailable`."""
     try:
-        import dimorphite_dl  # noqa: F401
-    except ImportError:
+        from molscrub import Scrub
+    except ImportError as exc:
+        raise AdapterUnavailable(
+            "Molscrub is not installed; pip install 'molscrub>=0.3.2'"
+        ) from exc
+    return Scrub
+
+
+@lru_cache(maxsize=1)
+def molscrub_available() -> bool:
+    """True only when Molscrub can actually produce a state, not merely when it imports.
+
+    An import check is not enough to make a promise in ``prep-ion doctor``: a backend whose
+    public entry point has moved imports cleanly and then fails on every call. This runs one
+    known molecule through the backend and reports what happened.
+    """
+    try:
+        states = molscrub_microstates(Chem.MolFromSmiles("CCC(=O)O"), (7.4, 7.4))
+    except AdapterUnavailable:
         return False
-    return True
+    return bool(states)
+
+
+def molscrub_microstates(
+    mol: Chem.Mol,
+    ph_window: Sequence[float],
+    *,
+    max_variants: int = 8,
+    enumerate_tautomers: bool = True,
+) -> list[Microstate]:
+    """Produce protonation and tautomer states with Molscrub.
+
+    Molscrub is the preparation front-end written alongside Meeko, so a state it produces
+    reaches ``MoleculePreparation`` as an RDKit molecule rather than as a SMILES string that
+    has to be re-parsed. That is the reason it is preferred over the other open backends: the
+    molecule that was speciated is the molecule that is written to PDBQT.
+
+    3D embedding is switched off here on purpose. This layer decides *which state* is docked;
+    the conformer is generated later in the docking preparation step, and generating one twice
+    would only burn time and introduce a second geometry for the same state.
+
+    Molscrub applies deterministic rules and returns no populations, so the states it returns
+    share the weight equally and each record says so rather than carrying an invented
+    Boltzmann weight.
+    """
+    scrub_cls = _molscrub_entry_point()
+    low, high = float(min(ph_window)), float(max(ph_window))
+    try:
+        scrub = scrub_cls(
+            ph_low=low,
+            ph_high=high,
+            skip_gen3d=True,
+            skip_tautomers=not enumerate_tautomers,
+        )
+        produced = list(scrub(mol))
+    except AdapterUnavailable:
+        raise
+    except Exception as exc:  # pragma: no cover - third-party failure surface
+        raise AdapterUnavailable(f"Molscrub failed: {exc}") from exc
+
+    window = f"pH {low:g}" if low == high else f"pH {low:g}-{high:g}"
+    states: list[Microstate] = []
+    seen: set[str] = set()
+    for candidate in produced[:max_variants]:
+        if candidate is None:
+            continue
+        smiles = Chem.MolToSmiles(candidate)
+        if smiles in seen:
+            continue
+        seen.add(smiles)
+        states.append(
+            Microstate(
+                smiles=smiles,
+                formal_charge=int(Chem.GetFormalCharge(candidate)),
+                population=0.0,
+                ph=(low + high) / 2.0,
+                source="molscrub",
+                note=(
+                    f"protonation{' and tautomer' if enumerate_tautomers else ''} state at "
+                    f"{window}; Molscrub applies deterministic rules and supplies no population"
+                ),
+                mol=candidate,
+            )
+        )
+    for state in states:
+        state.population = 1.0 / len(states) if states else 0.0
+    return states
+
+
+# --------------------------------------------------------------------------- Dimorphite-DL
+def _dimorphite_entry_point() -> Any:
+    """Return Dimorphite-DL's ``protonate_smiles`` callable, or raise.
+
+    ``dimorphite_dl.protonate`` is a *subpackage* in the 2.x line, so importing that name
+    succeeds and calling it raises ``TypeError`` - which is exactly how this adapter came to
+    report itself as available while failing on every molecule. The callable is
+    ``protonate_smiles``, re-exported at package level; ``dimorphite_dl.protonate.run`` is
+    tried second in case a later release stops re-exporting it.
+    """
+    protonate_smiles: Any = None
+    for module_name in ("dimorphite_dl", "dimorphite_dl.protonate.run"):
+        try:
+            module = import_module(module_name)
+        except ImportError:
+            continue
+        protonate_smiles = getattr(module, "protonate_smiles", None)
+        if protonate_smiles is not None:
+            break
+    if protonate_smiles is None:
+        raise AdapterUnavailable(
+            "Dimorphite-DL is not installed, or is older than the 2.x line that provides "
+            "protonate_smiles; pip install 'dimorphite-dl>=2.1'"
+        )
+    if not callable(protonate_smiles):  # pragma: no cover - guards a future API move
+        raise AdapterUnavailable(
+            "dimorphite_dl.protonate.protonate_smiles is not callable in the installed "
+            "version; pip install 'dimorphite-dl>=2.1'"
+        )
+    return protonate_smiles
+
+
+@lru_cache(maxsize=1)
+def dimorphite_available() -> bool:
+    """True only when Dimorphite-DL can actually produce a state here.
+
+    Probing with a real call rather than an import is what separates this from the check it
+    replaces: propionic acid at pH 7.4 has one unambiguous answer, so a backend that returns
+    nothing or raises is reported as unusable instead of as ready.
+    """
+    try:
+        states = dimorphite_microstates(Chem.MolFromSmiles("CCC(=O)O"), (7.4, 7.4))
+    except AdapterUnavailable:
+        return False
+    return bool(states)
 
 
 def dimorphite_microstates(
@@ -68,37 +210,51 @@ def dimorphite_microstates(
     ph_window: Sequence[float],
     *,
     max_variants: int = 8,
+    precision: float = 1.0,
 ) -> list[Microstate]:
     """Enumerate protomers with Dimorphite-DL across a pH window.
+
+    This is the second open backend. Where Molscrub returns the single state its rules select,
+    Dimorphite-DL enumerates every state whose pKa falls within ``precision`` standard
+    deviations of the window, which is what to reach for when the question is how many states
+    coexist across the skin's pH gradient rather than which one dominates.
 
     Dimorphite-DL returns SMILES without populations, so each returned state is given an equal
     share and the record says so rather than inventing a Boltzmann weight.
     """
-    try:
-        from dimorphite_dl import protonate  # type: ignore[import-not-found]
-    except ImportError as exc:  # pragma: no cover - exercised through the fallback path
-        raise AdapterUnavailable(
-            "Dimorphite-DL is not installed; pip install dimorphite-dl"
-        ) from exc
-
+    protonate_smiles = _dimorphite_entry_point()
     low, high = float(min(ph_window)), float(max(ph_window))
     smiles = Chem.MolToSmiles(mol)
     try:
-        variants = list(protonate({"smiles": smiles, "min_ph": low, "max_ph": high}))
+        variants = list(
+            protonate_smiles(
+                smiles,
+                ph_min=low,
+                ph_max=high,
+                precision=precision,
+                max_variants=max_variants,
+            )
+        )
     except Exception as exc:  # pragma: no cover - third-party failure surface
         raise AdapterUnavailable(f"Dimorphite-DL failed: {exc}") from exc
 
     states: list[Microstate] = []
+    seen: set[str] = set()
     for variant in variants[:max_variants]:
         candidate = Chem.MolFromSmiles(variant)
         if candidate is None:
             continue
+        canonical = Chem.MolToSmiles(candidate)
+        if canonical in seen:
+            continue
+        seen.add(canonical)
         states.append(
             Microstate(
-                smiles=Chem.MolToSmiles(candidate),
+                smiles=canonical,
                 formal_charge=int(Chem.GetFormalCharge(candidate)),
                 population=0.0, ph=(low + high) / 2.0, source="dimorphite_dl",
                 note=f"enumerated over pH {low:g}-{high:g}; Dimorphite-DL supplies no population",
+                mol=candidate,
             )
         )
     for state in states:
@@ -303,9 +459,14 @@ def adapter_status() -> list[AdapterStatus]:
             "always available",
         ),
         AdapterStatus(
+            "molscrub", molscrub_available(), "open-source",
+            "protonation and tautomer states, written for Meeko; the preferred open backend",
+            "pip install 'molscrub>=0.3.2'",
+        ),
+        AdapterStatus(
             "dimorphite_dl", dimorphite_available(), "open-source",
             "protomer enumeration across a pH window",
-            "pip install dimorphite-dl",
+            "pip install 'dimorphite-dl>=2.1'",
         ),
         AdapterStatus(
             "meeko", have_meeko, "open-source",

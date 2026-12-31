@@ -32,6 +32,11 @@ TABLE_SECTIONS: tuple[tuple[str, str, str | None], ...] = (
     ("docking_affinity_matrix", "Docking and rescoring matrix", "in_silico"),
     ("interaction_fingerprints", "Interaction fingerprints", None),
     ("redocking_validation", "Redocking validation", None),
+    (
+        "redocking_withheld",
+        "Redocking withheld, and why",
+        None,
+    ),
     ("rescore_summary", "Machine-learning rescoring: split, leakage and performance",
      "in_silico"),
     ("solvated_rescoring", "Implicit-solvent rescoring beside the raw docking score",

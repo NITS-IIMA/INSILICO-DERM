@@ -6,9 +6,12 @@ from insilico_derm.prep_ion.adapters import (
     AdapterStatus,
     AdapterUnavailable,
     adapter_status,
+    dimorphite_available,
     dimorphite_microstates,
     import_epik_states,
     import_moka_states,
+    molscrub_available,
+    molscrub_microstates,
     run_epik,
     run_moka,
 )
@@ -32,6 +35,7 @@ from insilico_derm.prep_ion.runner import (
 )
 from insilico_derm.prep_ion.speciation import (
     CHARGE_MODES,
+    OPEN_SPECIATION_ORDER,
     SKIN_SURFACE_PH_WINDOW,
     VIABLE_LAYER_PH_WINDOW,
     ChargeMode,
@@ -56,6 +60,7 @@ from insilico_derm.prep_ion.writers import (
 
 __all__ = [
     "CHARGE_MODES",
+    "OPEN_SPECIATION_ORDER",
     "SKIN_SURFACE_PH_WINDOW",
     "VIABLE_LAYER_PH_WINDOW",
     "AdapterStatus",
@@ -74,6 +79,7 @@ __all__ = [
     "audit_prepared_inputs",
     "builtin_microstates",
     "collapse_warnings",
+    "dimorphite_available",
     "dimorphite_microstates",
     "expected_charge_map",
     "hash_prepared_structure",
@@ -83,6 +89,8 @@ __all__ = [
     "ionisable_centres",
     "ionisable_groups",
     "meeko_available",
+    "molscrub_available",
+    "molscrub_microstates",
     "pairs_expected_distinct",
     "pdbqt_atom_count",
     "pdbqt_formal_charge",
