@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import json
 import re
@@ -22,12 +23,22 @@ LOG = get_logger(__name__)
 
 # (table key, heading, caveat key) in report order.
 TABLE_SECTIONS: tuple[tuple[str, str, str | None], ...] = (
+    ("scope_matrix", "Combined executive scope matrix: what applies to which species", None),
+    ("applicability_domain", "Applicability domain per species and stage", None),
     ("structure_qc", "Dataset and structure QC", None),
+    ("speciation_summary", "Ionisation state actually docked", None),
+    ("charge_collapse_audit", "Charge-collapse audit of prepared docking inputs", None),
     ("ligand_descriptors", "Physicochemical descriptors and drug-likeness gate", None),
     ("docking_affinity_matrix", "Docking and rescoring matrix", "in_silico"),
     ("interaction_fingerprints", "Interaction fingerprints", None),
     ("redocking_validation", "Redocking validation", None),
-    ("rescore_summary", "AI/ML rescoring: split, leakage and performance", "in_silico"),
+    ("rescore_summary", "Machine-learning rescoring: split, leakage and performance",
+     "in_silico"),
+    ("solvated_rescoring", "Implicit-solvent rescoring beside the raw docking score",
+     "in_silico"),
+    ("redock_benchmark", "Redocking benchmark: can this setup reproduce a known pose?", None),
+    ("enrichment_benchmark", "Decoy enrichment: can this setup rank actives above decoys?",
+     None),
     ("admet_scorecard", "ADME/T and toxicity scorecard", "in_silico"),
     ("skin_penetration", "Skin-layer penetration parameters", "penetration"),
     ("skin_targets", "Skin target panel", None),
@@ -35,12 +46,22 @@ TABLE_SECTIONS: tuple[tuple[str, str, str | None], ...] = (
     ("marker_calibration", "Marker calibration against measured assay data", "markers"),
     ("dermo_cosmetic_master_summary", "Dermo-cosmetic master summary", "markers"),
     ("safety_scorecard", "Cosmetic safety scorecard", "safety"),
+    ("external_dossiers", "Imported expert-system determinations", "safety"),
+    ("dossier_reconciliation", "External expert calls versus local structural alerts",
+     "safety"),
+    ("surface_film_scorecard", "Surface film and conditioning scorecard", "film"),
+    ("surface_film_calibration", "Film model calibrated against measured TEWL data", "film"),
+    ("seepage_depth_profile", "Seepage, layer retention and systemic clearance", "seepage"),
+    ("seepage_calibration", "Seepage model calibrated against Franz-cell data", "seepage"),
     ("descriptive_statistics", "Descriptive statistics", "statistics"),
     ("statistical_comparisons", "Statistical comparisons", "statistics"),
     ("posthoc_comparisons", "Post-hoc pairwise comparisons", "statistics"),
     ("correlation_analysis", "Correlation and agreement analysis", "statistics"),
     ("classification_performance", "Actives/decoys classification performance", "statistics"),
+    ("chi2_tests", "Categorical association tests (chi-square, exact fallback)", "statistics"),
+    ("chi2_residuals", "Observed versus expected cell counts and residuals", "statistics"),
     ("quantum_descriptors", "Electronic / quantum descriptors", None),
+    ("run_warnings", "Warnings raised by this run", None),
     ("run_failures", "Failures and skipped records", None),
 )
 
@@ -55,6 +76,19 @@ FIGURE_CAPTIONS: dict[str, str] = {
     "binding_energy_matrix": "Ingredient x target binding-energy matrix annotated with H-bond counts.",
     "marker_modulation_panel": "Predicted ROS/TNF-alpha/IL-6/IL-1beta/MMP-1 modulation with 95% intervals.",
     "safety_alerts_heatmap": "Cosmetic safety alerts per ingredient and hazard endpoint, with mechanistic labels.",
+    "chi2_contingency_heatmap": (
+        "Observed versus expected cell counts for each categorical association test, coloured "
+        "by standardised residual. Hatched cells have an expected count below 5, where the "
+        "chi-square approximation does not hold and an exact test was substituted."
+    ),
+    "surface_film_scorecard": (
+        "Charge density, electrostatic adsorption proxy and film continuity per formulation, "
+        "with the hypothesised TEWL reduction band. Ranking hypothesis, not a measurement."
+    ),
+    "seepage_depth_profile": (
+        "Modelled distribution of the applied dose across the five compartments at the end of "
+        "exposure, including the systemic/lymphatic clearance sink."
+    ),
 }
 
 
@@ -65,6 +99,7 @@ class ReportBundle:
     out_dir: Path
     markdown: Path | None = None
     html: Path | None = None
+    single_document: Path | None = None
     tables: dict[str, list[Path]] = field(default_factory=dict)
     figures: dict[str, Path] = field(default_factory=dict)
     manifest: Path | None = None
@@ -74,6 +109,7 @@ class ReportBundle:
             "out_dir": str(self.out_dir),
             "markdown": str(self.markdown) if self.markdown else None,
             "html": str(self.html) if self.html else None,
+            "single_document": str(self.single_document) if self.single_document else None,
             "n_tables": len(self.tables),
             "n_figures": len(self.figures),
             "figures": {k: str(v) for k, v in self.figures.items()},
@@ -95,6 +131,23 @@ def _provenance_legend(tables: Mapping[str, pd.DataFrame]) -> list[str]:
         "IN_SILICO_ALERT": "structural/physicochemical safety alert - screening proxy only",
         "MEASURED_IN_VITRO": "measured experimental assay value",
         "CALIBRATED_ON_MEASURED_DATA": "model fitted and validated against measured data",
+        "VINA_DOCKING": "AutoDock Vina empirical score - no electrostatic or desolvation term",
+        "RESCORED_SOLVATED": (
+            "pose geometry from docking, energy recomputed in continuum solvent; reported "
+            "beside the raw docking score, never in place of it"
+        ),
+        "PREDICTED_FILM_MODEL": (
+            "bulk film/conditioning hypothesis from formulation properties - not a receptor "
+            "claim and not a measurement"
+        ),
+        "PREDICTED_SEEPAGE_MODEL": (
+            "multi-compartment permeation model - a hypothesis about distribution, not a "
+            "Franz-cell result"
+        ),
+        "NOT_APPLICABLE": (
+            "this stage does not apply to this species; no number is reported rather than a "
+            "number that would not mean anything"
+        ),
     }
     return [f"- `{tag}` - {legend.get(tag, 'see module documentation')}" for tag in sorted(seen)]
 
@@ -225,6 +278,29 @@ def _inline_markdown_to_html(text: str) -> str:
     return escaped
 
 
+def _figure_tag(path: Path, caption: str, *, inline: bool) -> str:
+    """An ``<img>`` for a figure, embedded as a data URI when the report must be one file.
+
+    Inlining is what makes the HTML self-contained: a report that references
+    ``figures/foo.png`` loses every figure the moment it is mailed or archived on its own.
+    A figure that cannot be read is skipped with a visible note rather than left as a broken
+    image.
+    """
+    alt = html.escape(caption)
+    if not inline:
+        return f"<img src='figures/{html.escape(path.name)}' alt='{alt}'>"
+    try:
+        payload = base64.b64encode(path.read_bytes()).decode("ascii")
+    except OSError as exc:
+        LOG.warning("could not inline figure %s: %s", path, exc)
+        return (
+            f"<p class='caption'>[figure <code>{html.escape(path.name)}</code> could not be "
+            f"embedded: {html.escape(str(exc))}]</p>"
+        )
+    mime = "image/svg+xml" if path.suffix.lower() == ".svg" else "image/png"
+    return f"<img src='data:{mime};base64,{payload}' alt='{alt}'>"
+
+
 def _html_document(
     tables: Mapping[str, pd.DataFrame],
     figures: Mapping[str, Path],
@@ -232,6 +308,7 @@ def _html_document(
     *,
     config_yaml: str | None,
     max_rows: int,
+    single_document: bool = False,
 ) -> str:
     parts: list[str] = [
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>",
@@ -250,12 +327,18 @@ def _html_document(
             "<div class='caution'><strong>Mock engine.</strong> Scores come from a "
             "descriptor-based surrogate and carry no physical meaning.</div>"
         )
+    legend = _provenance_legend(tables)
+    if legend:
+        parts.append("<h2>How to read the provenance tags</h2><ul>")
+        for line in legend:
+            parts.append(f"<li>{_inline_markdown_to_html(line.lstrip('- '))}</li>")
+        parts.append("</ul>")
     if figures:
         parts.append("<h2>Figures</h2>")
         for name, path in figures.items():
             caption = FIGURE_CAPTIONS.get(name, name.replace("_", " "))
             parts.append(f"<h3>{html.escape(name.replace('_', ' ').title())}</h3>")
-            parts.append(f"<img src='figures/{html.escape(path.name)}' alt='{html.escape(caption)}'>")
+            parts.append(_figure_tag(path, caption, inline=single_document))
             parts.append(f"<p class='caption'>{html.escape(caption)}</p>")
 
     parts.append("<h2>Tables</h2>")
@@ -299,6 +382,7 @@ def write_report(
     config_yaml: str | None = None,
     max_markdown_rows: int = 60,
     figure_context: Mapping[str, Any] | None = None,
+    single_document: bool = True,
 ) -> ReportBundle:
     """Write the complete report bundle and return the paths it created."""
     out_dir = Path(out_dir)
@@ -330,9 +414,19 @@ def write_report(
         bundle.html = out_dir / "report.html"
         bundle.html.write_text(
             _html_document(tables, bundle.figures, meta, config_yaml=config_yaml,
-                           max_rows=max_markdown_rows),
+                           max_rows=max_markdown_rows, single_document=False),
             encoding="utf-8",
         )
+        if single_document:
+            # One file that carries every figure with it. The linked version stays beside it,
+            # because it is the one to open while iterating on a run; this one is the one to
+            # send.
+            bundle.single_document = out_dir / "report_standalone.html"
+            bundle.single_document.write_text(
+                _html_document(tables, bundle.figures, meta, config_yaml=config_yaml,
+                               max_rows=max_markdown_rows, single_document=True),
+                encoding="utf-8",
+            )
     if config_yaml:
         (out_dir / "resolved_config.yaml").write_text(config_yaml, encoding="utf-8")
 

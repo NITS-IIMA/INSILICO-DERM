@@ -57,7 +57,27 @@ CAVEATS: dict[str, str] = {
     "statistics": (
         "**Statistics describe the computed set, not biological reality.** With small ligand "
         "panels, confidence intervals are wide and a single compound can dominate a group "
-        "comparison. Adjusted p-values are reported alongside raw ones; read the effect sizes."
+        "comparison. Adjusted p-values are reported alongside raw ones; read the effect sizes. "
+        "For the categorical tests, chi-square needs expected counts to be large enough, not "
+        "observed ones: where Cochran's rule fails an exact test is substituted and the table "
+        "says which test was used, so a chi-square p-value is never reported for a table that "
+        "cannot support one."
+    ),
+    "film": (
+        "**Film and conditioning outputs describe the formulation, not a receptor.** Charge "
+        "density, adsorption and continuity are computed from the molecular-weight "
+        "distribution, degree of deacetylation, counter-ion and pH, and the TEWL band is a "
+        "ranking hypothesis tagged `PREDICTED_FILM_MODEL`. Nothing here supports a "
+        "target-mediated claim, and nothing here substitutes for Tewameter or Corneometer "
+        "measurement on the finished formulation."
+    ),
+    "seepage": (
+        "**Seepage outputs are a compartment model.** They are driven by the same Potts-Guy "
+        "permeability as the single-barrier stage, so they inherit its error, and the "
+        "systemic-clearance figure is a mass-balance consequence of that model rather than a "
+        "toxicokinetic prediction. Species above 500 Da and polyelectrolytes are excluded "
+        "rather than extrapolated. Confirm with Franz-cell permeation, tape stripping or "
+        "confocal Raman."
     ),
 }
 

@@ -45,6 +45,14 @@ ReceptorsOpt = typer.Option(None, "--receptors", "-r", help="Directory of <TARGE
 OutOpt = typer.Option(None, "--out", "-o", help="Output directory (overrides run.out_dir).")
 TargetsOpt = typer.Option(None, "--targets", "-t", help="Comma-separated target ids to use.")
 SeedOpt = typer.Option(None, "--seed", help="Random seed (overrides run.seed).")
+ChargeModeOpt = typer.Option(
+    None, "--charge-mode",
+    help=(
+        "How the docked ionisation state is assigned: preserve_input | obabel_ph74 | "
+        "dimorphite_enum | epik_ligprep | moka_speciation. Only preserve_input keeps a "
+        "deliberately paired acid / conjugate base distinct in the docking input."
+    ),
+)
 VerboseOpt = typer.Option(False, "--verbose", "-v", help="Debug logging.")
 
 
@@ -377,6 +385,17 @@ def pipeline(
     assays: Optional[Path] = typer.Option(None, "--assays"),
     uv_epsilon: Optional[Path] = typer.Option(None, "--uv-epsilon"),
     redock: bool = typer.Option(False, "--redock", help="Enable redocking validation."),
+    charge_mode: Optional[str] = ChargeModeOpt,
+    film: bool = typer.Option(
+        False, "--film", help="Enable the surface film and conditioning stage."
+    ),
+    seepage_stage: bool = typer.Option(
+        False, "--seepage", help="Enable the multi-compartment seepage stage."
+    ),
+    solvation: Optional[str] = typer.Option(
+        None, "--solvation",
+        help="Implicit-solvent rescoring backend: none | openmm_gbsa | amber_mmgbsa.",
+    ),
 ) -> None:
     """Run every stage and write the full report bundle."""
     from insilico_derm.pipeline import run_pipeline
@@ -386,6 +405,14 @@ def pipeline(
         cfg.safety.uv_epsilon_csv = uv_epsilon
     if redock:
         cfg.redock.enabled = True
+    if charge_mode is not None:
+        cfg.prep_ion.charge_mode = charge_mode
+    if solvation is not None:
+        cfg.solvation.backend = solvation
+    if film:
+        cfg.surface_film.enabled = True
+    if seepage_stage:
+        cfg.seepage.enabled = True
     result = run_pipeline(
         cfg, ligand_source=ligands, receptor_dir=receptors,
         target_ids=_targets(targets), assay_csv=assays,
@@ -398,6 +425,8 @@ def pipeline(
         typer.echo(f"Figures        : {len(result.report.figures)}")
         typer.echo(f"Markdown report: {result.report.markdown}")
         typer.echo(f"HTML report    : {result.report.html}")
+        if result.report.single_document:
+            typer.echo(f"Single-file    : {result.report.single_document}")
     typer.echo("")
     typer.echo(DISCLAIMER)
 
@@ -546,6 +575,279 @@ def fetch_receptors(
     typer.echo(f"{len(ok)} prepared, {len(skipped)} skipped, {len(failed)} failed -> {out}")
     if ok:
         typer.echo(f"Run the pipeline against them with:  --receptors {out}")
+
+
+prep_ion_app = typer.Typer(
+    no_args_is_help=True,
+    help="Charge-aware ligand preparation: speciation, adapters and the charge-collapse gate.",
+)
+app.add_typer(prep_ion_app, name="prep-ion")
+
+benchmark_app = typer.Typer(
+    no_args_is_help=True,
+    help="Validate the docking setup itself: redocking RMSD and decoy enrichment.",
+)
+app.add_typer(benchmark_app, name="benchmark")
+
+
+@prep_ion_app.command("run")
+def prep_ion_run(
+    ligands: Path = typer.Option(..., "--ligands", "-l"),
+    config: Optional[Path] = ConfigOpt,
+    out: Optional[Path] = OutOpt,
+    charge_mode: Optional[str] = ChargeModeOpt,
+    ph: Optional[float] = typer.Option(
+        None, "--ph", help="pH at which species are enumerated (skin surface 4.5-5.5)."
+    ),
+) -> None:
+    """Enumerate ionisation states and write the speciation tables."""
+    from insilico_derm.chem.io import load_ligands
+    from insilico_derm.prep_ion import plan_speciation, speciation_tables
+
+    cfg = _load(config, out, None)
+    if charge_mode is not None:
+        cfg.prep_ion.charge_mode = charge_mode  # validated by the pydantic model
+    if ph is not None:
+        cfg.prep_ion.ph = ph
+    lig_set = load_ligands(
+        ligands, ph=cfg.prep.ph, standardize=cfg.prep.standardize_ligands,
+        add_polar_hydrogens=cfg.prep.add_polar_hydrogens,
+    )
+    plan = plan_speciation(
+        lig_set, mode=cfg.prep_ion.charge_mode, ph=cfg.prep_ion.ph,
+        ph_window=(cfg.prep_ion.ph - cfg.prep_ion.ph_tolerance,
+                   cfg.prep_ion.ph + cfg.prep_ion.ph_tolerance),
+    )
+    tables_dir = Path(cfg.run.out_dir) / "tables"
+    for name, frame in speciation_tables(plan).items():
+        _write(frame, tables_dir / f"{name}.csv", name.replace("_", " "))
+    typer.echo(f"Backend used   : {plan.backend_used}")
+    overridden = plan.overridden()
+    if overridden:
+        typer.echo(
+            f"CAUTION: {len(overridden)} species were assigned a different ionisation state "
+            f"than submitted: {', '.join(sorted(overridden))}",
+            err=True,
+        )
+    for warning in plan.warnings:
+        typer.echo(f"  ! {warning}", err=True)
+
+
+@prep_ion_app.command("doctor")
+def prep_ion_doctor() -> None:
+    """Report which speciation and rescoring adapters are usable here."""
+    from insilico_derm.docking.solvation import backend_status
+    from insilico_derm.prep_ion.adapters import adapter_status
+    from insilico_derm.prep_ion.writers import meeko_available
+
+    typer.echo("Speciation adapters")
+    for status in adapter_status():
+        mark = "ok" if status.available else "--"
+        typer.echo(f"  [{mark}] {status.name:18s} {status.kind:12s} {status.detail}")
+        if not status.available and status.install_hint:
+            typer.echo(f"         install: {status.install_hint}")
+    typer.echo("")
+    typer.echo("Solvated rescoring backends")
+    for entry in backend_status():
+        mark = "ok" if entry["available"] else "--"
+        typer.echo(
+            f"  [{mark}] {entry['backend']:18s} {entry['licence']:12s} {entry['detail']}"
+        )
+        if not entry["available"]:
+            typer.echo(f"         install: {entry['install_hint']}")
+    typer.echo("")
+    if meeko_available():
+        typer.echo("[ok] meeko is installed: the charge-preserving PDBQT path is available.")
+    else:
+        typer.echo(
+            "[--] meeko is NOT installed. Without it, every PDBQT goes through Open Babel, "
+            "which re-assigns protonation, so a paired acid and conjugate base collapse into "
+            "byte-identical docking inputs. Install with: pip install meeko",
+            err=True,
+        )
+
+
+@benchmark_app.command("redock")
+def benchmark_redock(
+    receptors: Path = typer.Option(..., "--receptors", "-r"),
+    config: Optional[Path] = ConfigOpt,
+    out: Optional[Path] = OutOpt,
+    targets: Optional[str] = TargetsOpt,
+    engine: Optional[str] = typer.Option(None, "--engine", "-e"),
+) -> None:
+    """Re-dock each deposited ligand into its own structure and report symmetry-aware RMSD."""
+    from insilico_derm.benchmark import run_redock_campaign
+    from insilico_derm.skin_pharma.targets import load_target_panel
+
+    cfg = _load(config, out, None, docking__engine=engine)
+    panel = load_target_panel(cfg.skin_pharma.targets_config)
+    campaign = run_redock_campaign(
+        panel, receptors, cfg.docking, cfg.prep,
+        target_ids=_targets(targets),
+        work_dir=Path(cfg.run.out_dir) / "work" / "redock",
+        seed=cfg.run.seed,
+        threshold=cfg.benchmark.rmsd_threshold,
+        cache_dir=cfg.benchmark.cache_dir,
+    )
+    _write(
+        campaign.frame(), Path(cfg.run.out_dir) / "tables" / "redock_benchmark.csv",
+        "redocking benchmark",
+    )
+    typer.echo("")
+    typer.echo(campaign.verdict())
+
+
+@benchmark_app.command("enrichment")
+def benchmark_enrichment(
+    actives: Path = typer.Option(
+        ..., "--actives", help="CSV of known actives: name, smiles, target."
+    ),
+    receptors: Path = typer.Option(..., "--receptors", "-r"),
+    decoys: Optional[Path] = typer.Option(
+        None, "--decoys",
+        help=(
+            "CSV library the decoys are drawn from (name, smiles). Without it nothing is "
+            "computed: property-matched decoys must come from a real compound collection."
+        ),
+    ),
+    config: Optional[Path] = ConfigOpt,
+    out: Optional[Path] = OutOpt,
+    targets: Optional[str] = TargetsOpt,
+    engine: Optional[str] = typer.Option(None, "--engine", "-e"),
+) -> None:
+    """Dock actives against property-matched decoys and report AUROC, BEDROC and EF."""
+    from insilico_derm.benchmark import enrichment_frame, run_enrichment_campaign
+    from insilico_derm.skin_pharma.targets import load_target_panel
+
+    cfg = _load(config, out, None, docking__engine=engine)
+    panel = load_target_panel(cfg.skin_pharma.targets_config)
+    results, docked, warnings = run_enrichment_campaign(
+        actives, panel, receptors, cfg.docking, cfg.prep,
+        decoy_library=decoys or cfg.benchmark.actives_csv,
+        target_ids=_targets(targets),
+        work_dir=Path(cfg.run.out_dir) / "work" / "enrichment",
+        decoys_per_active=cfg.benchmark.decoys_per_active,
+        min_actives=cfg.benchmark.min_actives,
+        seed=cfg.run.seed,
+    )
+    tables_dir = Path(cfg.run.out_dir) / "tables"
+    if results:
+        _write(enrichment_frame(results), tables_dir / "enrichment_benchmark.csv",
+               "decoy enrichment")
+    if not docked.empty:
+        _write(docked, tables_dir / "enrichment_docking.csv", "actives and decoys docked")
+    typer.echo("")
+    for warning in warnings:
+        typer.echo(f"  ! {warning}", err=True)
+    for result in results:
+        if result.withheld_reason:
+            typer.echo(f"  ! {result.target}: {result.withheld_reason}", err=True)
+
+
+@app.command(name="surface-film")
+def surface_film_cmd(
+    config: Optional[Path] = ConfigOpt,
+    out: Optional[Path] = OutOpt,
+    formulations: Optional[Path] = typer.Option(
+        None, "--formulations",
+        help="CSV of formulations; without it the config's single formulation is used.",
+    ),
+    calibration: Optional[Path] = typer.Option(
+        None, "--calibration", help="Measured Corneometer / Tewameter CSV to fit against."
+    ),
+) -> None:
+    """Score surface film formation and conditioning for a polymer as supplied."""
+    from insilico_derm.surface_film import (
+        FilmFormulation,
+        calibrate_film,
+        film_frame,
+        film_profile,
+        film_warnings,
+        formulations_from_frame,
+    )
+
+    cfg = _load(config, out, None)
+    if formulations is not None:
+        entries = formulations_from_frame(pd.read_csv(formulations))
+    else:
+        entries = [
+            FilmFormulation(
+                name=cfg.run.name,
+                mn_kda=cfg.surface_film.mw_kda_distribution.mn_kda,
+                mw_kda=cfg.surface_film.mw_kda_distribution.mw_kda,
+                degree_of_deacetylation_pct=cfg.surface_film.degree_of_deacetylation_pct,
+                counter_ion=cfg.surface_film.counter_ion,
+                formulation_ph=cfg.surface_film.formulation_ph,
+                solids_wt_pct=cfg.surface_film.solids_wt_pct,
+                uv_filter_present=bool(cfg.surface_film.uv_filters),
+                uv_filter_name=", ".join(cfg.surface_film.uv_filters),
+            )
+        ]
+    frame = film_frame(entries)
+    tables_dir = Path(cfg.run.out_dir) / "tables"
+    _write(frame, tables_dir / "surface_film_scorecard.csv", "surface film scorecard")
+    source = calibration or cfg.surface_film.calibration_csv
+    if source is not None:
+        merged, fit = calibrate_film(frame, source)
+        _write(merged, tables_dir / "surface_film_calibration_detail.csv", "film calibration")
+        _write(fit, tables_dir / "surface_film_calibration.csv", "film calibration fit")
+    typer.echo("")
+    for warning in film_warnings([film_profile(e) for e in entries]):
+        typer.echo(f"  ! {warning}", err=True)
+
+
+@app.command()
+def seepage(
+    ligands: Path = typer.Option(..., "--ligands", "-l"),
+    config: Optional[Path] = ConfigOpt,
+    out: Optional[Path] = OutOpt,
+    calibration: Optional[Path] = typer.Option(
+        None, "--calibration",
+        help="Measured Franz-cell / tape-stripping / confocal-Raman CSV to fit against.",
+    ),
+) -> None:
+    """Model permeation, layer retention and systemic clearance across the five compartments."""
+    from insilico_derm.applicability import classify_ligands, filter_for_stage
+    from insilico_derm.chem.io import load_ligands
+    from insilico_derm.seepage import (
+        calibrate_seepage,
+        inputs_from_penetration,
+        seepage_frame,
+        seepage_warnings,
+    )
+    from insilico_derm.skin_pharma.penetration import penetration_frame
+
+    cfg = _load(config, out, None)
+    lig_set = load_ligands(
+        ligands, ph=cfg.prep.ph, standardize=cfg.prep.standardize_ligands,
+        add_polar_hydrogens=cfg.prep.add_polar_hydrogens,
+    )
+    domains = classify_ligands(lig_set)
+    penetration = penetration_frame(
+        lig_set, surface_ph=cfg.skin_pharma.surface_ph, viable_ph=cfg.skin_pharma.viable_ph,
+        applied_concentration_uM=cfg.skin_pharma.applied_concentration_uM,
+    )
+    frame = seepage_frame(
+        inputs_from_penetration(
+            penetration,
+            charges={n: int(getattr(lig, "formal_charge", 0))
+                     for n, lig in zip(lig_set.names, lig_set)},
+            entity_classes={n: d.entity_class for n, d in domains.items()},
+        ),
+        exposure_hours=cfg.seepage.exposure_hours,
+        applied_concentration_ug_ml=cfg.seepage.applied_concentration_ug_ml,
+    )
+    frame = filter_for_stage(frame, domains, "seepage", ligand_column="ingredient")
+    tables_dir = Path(cfg.run.out_dir) / "tables"
+    _write(frame, tables_dir / "seepage_depth_profile.csv", "seepage depth profile")
+    source = calibration or cfg.seepage.calibration_csv
+    if source is not None:
+        merged, fit = calibrate_seepage(frame, source)
+        _write(merged, tables_dir / "seepage_calibration_detail.csv", "seepage calibration")
+        _write(fit, tables_dir / "seepage_calibration.csv", "seepage calibration fit")
+    typer.echo("")
+    for warning in seepage_warnings(frame):
+        typer.echo(f"  ! {warning}", err=True)
 
 
 def app_main() -> None:

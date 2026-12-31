@@ -31,6 +31,16 @@ class SkinTarget:
     site_residues: tuple[str, ...] = ()
     positive_control: str | None = None
     requires_homology_model: bool = False
+    #: How tractable this site is for docking. ``cavity`` is an enclosed pocket;
+    #: ``metal_chelate`` is a cavity whose recognition is dominated by a catalytic metal, so
+    #: the cofactor must be retained; ``ppi_surface_patch`` is a protein-protein interface
+    #: with no pocket, where a docking score reports surface complementarity and must not be
+    #: read as inhibition.
+    pocket_tractability: str = "cavity"
+    #: Heteroatom codes that must survive receptor preparation for this site to be meaningful.
+    required_cofactors: tuple[str, ...] = ()
+    #: Why the site is annotated the way it is, carried into the report verbatim.
+    tractability_note: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -45,7 +55,18 @@ class SkinTarget:
             "positive_control": self.positive_control or "none",
             "annotated_site_residues": ";".join(self.site_residues) or "none",
             "requires_homology_model": self.requires_homology_model,
+            "pocket_tractability": self.pocket_tractability,
+            "required_cofactors": ";".join(self.required_cofactors) or "none",
+            "tractability_note": self.tractability_note,
+            "site_center": (
+                ";".join(f"{v:.3f}" for v in self.site_center) if self.site_center else "derived"
+            ),
         }
+
+    @property
+    def is_pocket(self) -> bool:
+        """True when the site is an enclosed cavity rather than a surface patch."""
+        return self.pocket_tractability in ("cavity", "metal_chelate")
 
 
 @dataclass(slots=True)
@@ -109,6 +130,17 @@ class SkinTargetPanel:
         return pd.DataFrame([t.as_dict() for t in self.targets])
 
 
+def _tractability(entry: dict[str, Any], allowed: set[str]) -> str:
+    """Validate the pocket-tractability tag, defaulting to ``cavity`` when absent."""
+    value = str(entry.get("pocket_tractability", "cavity") or "cavity").strip().lower()
+    if value not in allowed:
+        raise ValueError(
+            f"target {entry.get('id', '?')} has pocket_tractability={value!r}; expected one "
+            f"of {sorted(allowed)}"
+        )
+    return value
+
+
 def load_target_panel(path: str | Path) -> SkinTargetPanel:
     """Parse ``skin_targets.yaml`` into a :class:`SkinTargetPanel`."""
     data = load_yaml(path)
@@ -118,8 +150,10 @@ def load_target_panel(path: str | Path) -> SkinTargetPanel:
     known = {
         "id", "name", "pdb_id", "layer", "cell_types", "process", "marker",
         "reference_ligand", "site_center", "site_residues", "positive_control",
-        "requires_homology_model",
+        "requires_homology_model", "pocket_tractability", "required_cofactors",
+        "tractability_note",
     }
+    tractability_values = {"cavity", "metal_chelate", "ppi_surface_patch", "unknown"}
     targets: list[SkinTarget] = []
     for entry in raw_targets:
         missing = {"id", "name", "layer", "process"} - set(entry)
@@ -140,6 +174,11 @@ def load_target_panel(path: str | Path) -> SkinTargetPanel:
                 site_residues=tuple(str(r) for r in (entry.get("site_residues") or ())),
                 positive_control=entry.get("positive_control"),
                 requires_homology_model=bool(entry.get("requires_homology_model", False)),
+                pocket_tractability=_tractability(entry, tractability_values),
+                required_cofactors=tuple(
+                    str(c).strip().upper() for c in (entry.get("required_cofactors") or ())
+                ),
+                tractability_note=str(entry.get("tractability_note", "") or ""),
                 extra={k: v for k, v in entry.items() if k not in known},
             )
         )

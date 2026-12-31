@@ -83,11 +83,74 @@ safety:
   uv_epsilon_cutoff: 1000.0          # L mol^-1 cm^-1, ICH S10 / OECD TG 432 triage
   quantum: false                     # enable xtb/psi4 adapter if installed
 
+prep_ion:
+  enabled: true
+  # preserve_input  - the input SMILES is authoritative; the ONLY mode in which a deliberately
+  #                   paired acid / conjugate-base set survives to the docking input
+  # obabel_ph74     - Open Babel re-assigns protonation; convenient, and it silently overrides
+  #                   the input, collapsing paired charge states into identical files
+  # dimorphite_enum - Dimorphite-DL microstate enumeration (open-source)
+  # epik_ligprep    - Schrodinger Epik/LigPrep, with state penalties (licensed)
+  # moka_speciation - Molecular Discovery MoKa (licensed)
+  charge_mode: preserve_input
+  ph: 5.5                            # skin surface 4.5-5.5; viable layers 7.4
+  ph_tolerance: 1.0
+  min_population: 0.05               # Boltzmann population floor for a retained microstate
+  max_microstates: 8
+  collapse_policy: fail              # fail | warn | ignore -- what to do when two declared
+                                     # charge states produce byte-identical docking inputs
+  writer: auto                       # auto | meeko (charge-preserving) | obabel
+  epik_path: null
+  moka_path: null
+
+solvation:
+  backend: none                      # none | openmm_gbsa | amber_mmgbsa
+  solvent_model: GBn2                # GBn2 | OBC2 | HCT
+  max_poses_per_target: 1
+
+benchmark:
+  redock: false                      # symmetry-aware RMSD against the deposited pose
+  enrichment: false                  # property-matched decoys -> AUROC, BEDROC, EF
+  rmsd_threshold: 2.0
+  decoys_per_active: 50
+  min_actives: 5                     # below this, no enrichment metric is reported at all
+  bedroc_alpha: 20.0
+  actives_csv: null
+  cache_dir: .cache/benchmark
+
+dossiers:                            # exports from licensed expert systems, imported not rerun
+  derek_nexus: null
+  sarah_nexus: null
+  oecd_qsar_toolbox: null
+
+surface_film:
+  enabled: false
+  mw_kda_distribution:
+    mn_kda: 50.0
+    mw_kda: 120.0
+  degree_of_deacetylation_pct: 85.0
+  counter_ion: chloride
+  formulation_ph: 5.0
+  solids_wt_pct: 1.0
+  uv_filters: []
+  calibration_csv: null              # Corneometer / Tewameter pairs
+
+seepage:
+  enabled: false
+  applied_concentration_ug_ml: 50.0   # infinite-dose Franz-cell convention
+  exposure_hours: 8.0
+  calibration_csv: null              # Franz cell / tape stripping / confocal Raman
+
 stats:
   alpha: 0.05
   correction: fdr_bh                 # fdr_bh | bonferroni | holm | none
   bootstrap_iterations: 2000
   group_by: class                    # ligand metadata column used for group comparisons
+  chi_square:
+    enabled: true
+    pairs: []                        # "column_a x column_b"; empty uses the built-in plan
+    exact_fallback: true             # Fisher / Freeman-Halton when Cochran's rule fails
+    heatmap: true
 
 reports:
   formats: [markdown, html, csv, json]
@@ -95,3 +158,5 @@ reports:
   figures: true
   figure_format: png
   dpi: 200
+  single_document: true              # one self-contained HTML with every figure inlined
+  combined_scope_matrix: true
