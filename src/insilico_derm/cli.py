@@ -49,8 +49,10 @@ ChargeModeOpt = typer.Option(
     None, "--charge-mode",
     help=(
         "How the docked ionisation state is assigned: preserve_input | obabel_ph74 | "
-        "dimorphite_enum | epik_ligprep | moka_speciation. Only preserve_input keeps a "
-        "deliberately paired acid / conjugate base distinct in the docking input."
+        "molscrub_states | dimorphite_enum | open_speciation | epik_ligprep | "
+        "moka_speciation. Only preserve_input keeps a deliberately paired acid / conjugate "
+        "base distinct in the docking input. Run 'prep-ion doctor' to see which backends can "
+        "actually produce a state here."
     ),
 )
 VerboseOpt = typer.Option(False, "--verbose", "-v", help="Debug logging.")
@@ -394,7 +396,7 @@ def pipeline(
     ),
     solvation: Optional[str] = typer.Option(
         None, "--solvation",
-        help="Implicit-solvent rescoring backend: none | openmm_gbsa | amber_mmgbsa.",
+        help="Implicit-solvent rescoring backend: none | openmm_gbsa.",
     ),
 ) -> None:
     """Run every stage and write the full report bundle."""

@@ -35,9 +35,16 @@ Backends
 ``obabel_ph74``
     The v0.1.0 behaviour, kept so old runs can be reproduced bit for bit. Emits a warning,
     because it overrides the input.
+``molscrub_states``
+    Protonation and tautomer states from Molscrub, the preparation front-end written alongside
+    Meeko, so the molecule that was speciated is the molecule that is written to PDBQT.
 ``dimorphite_enum``
     Enumerate protomers over a pH window with Dimorphite-DL when it is installed, falling back
     to the built-in Henderson-Hasselbalch estimator below.
+``open_speciation``
+    Try the open backends in order - Molscrub, then Dimorphite-DL, then the built-in estimator -
+    and record which one answered. Use this when the question is "speciate it with whatever is
+    installed"; use the named modes when a specific backend has to be the one that ran.
 ``epik_ligprep``
     Schrodinger Epik / LigPrep. Requires a licence; see :mod:`.adapters`.
 ``moka_speciation``
@@ -65,7 +72,9 @@ LOG = get_logger(__name__)
 ChargeMode = Literal[
     "preserve_input",
     "obabel_ph74",
+    "molscrub_states",
     "dimorphite_enum",
+    "open_speciation",
     "epik_ligprep",
     "moka_speciation",
 ]
@@ -73,10 +82,15 @@ ChargeMode = Literal[
 CHARGE_MODES: Final[tuple[str, ...]] = (
     "preserve_input",
     "obabel_ph74",
+    "molscrub_states",
     "dimorphite_enum",
+    "open_speciation",
     "epik_ligprep",
     "moka_speciation",
 )
+
+#: The open backends ``open_speciation`` tries, best first.
+OPEN_SPECIATION_ORDER: Final[tuple[str, ...]] = ("molscrub", "dimorphite_dl")
 
 #: Skin surface is acidic; the viable layers are near physiological pH.
 SKIN_SURFACE_PH_WINDOW: Final[tuple[float, float]] = (4.5, 5.5)
@@ -144,7 +158,13 @@ IONISABLE_GROUPS: Final[tuple[IonisableGroup, ...]] = (
 
 @dataclass(slots=True)
 class Microstate:
-    """One protonation microstate of a species at a stated pH."""
+    """One protonation microstate of a species at a stated pH.
+
+    ``mol`` carries the backend's own RDKit molecule when it produced one. It is deliberately
+    absent from :meth:`as_dict`, because it is a handle for the writer rather than a value for
+    a table: a backend that built the state can hand that exact molecule to Meeko instead of
+    having it rebuilt from the SMILES, which is one fewer place for a charge to be re-decided.
+    """
 
     smiles: str
     formal_charge: int
@@ -153,6 +173,7 @@ class Microstate:
     source: str
     state_penalty_kcal: float | None = None
     note: str = ""
+    mol: Chem.Mol | None = field(default=None, repr=False, compare=False)
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -411,7 +432,9 @@ def speciate(
         ]
         return result
 
-    # dimorphite_enum, and the fallback path for the licensed backends.
+    # molscrub_states, dimorphite_enum, open_speciation, and the fallback path for the
+    # licensed backends: every one of them lands on the built-in estimator when its backend
+    # could not answer, and the warning recorded by the caller says which one was asked.
     states = builtin_microstates(mol, window_pair)
     if not states:
         result.warnings.append(

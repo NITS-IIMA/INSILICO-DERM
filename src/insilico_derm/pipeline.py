@@ -424,9 +424,39 @@ def run_pipeline(
             # --- redocking validation -------------------------------------------
             if cfg.redock.enabled:
                 redock_rows: list[dict[str, Any]] = []
+                redock_skipped: list[dict[str, Any]] = []
+                # Eligibility lives on the annotated target, not on the docking spec: it is a
+                # property of what was deposited, which the panel knows and the runner does not.
+                annotated = {target.id: target for target in panel.targets}
                 for spec in specs:
+                    target = annotated.get(spec.target_id)
+                    eligible, ineligible_reason = (
+                        target.redock_eligibility if target is not None
+                        else (False, "unannotated: this target is not in the panel")
+                    )
+                    pdb_id = (target.pdb_id if target is not None else None) or "none"
+                    if not eligible:
+                        redock_skipped.append(
+                            {
+                                "target": spec.target_id,
+                                "pdb_id": pdb_id,
+                                "reference_ligand": spec.reference_ligand or "none",
+                                "status": ineligible_reason.split(":", 1)[0],
+                                "reason": ineligible_reason,
+                            }
+                        )
+                        continue
                     receptor = campaign.receptors.get(spec.target_id)
                     if receptor is None:
+                        redock_skipped.append(
+                            {
+                                "target": spec.target_id,
+                                "pdb_id": pdb_id,
+                                "reference_ligand": spec.reference_ligand or "none",
+                                "status": "no_receptor",
+                                "reason": "no prepared receptor file matched this target",
+                            }
+                        )
                         continue
                     reference = receptor.cocrystal_ligands.get(
                         (spec.reference_ligand or "LIG").upper()
@@ -435,6 +465,24 @@ def run_pipeline(
                         (r for r in campaign.results if r.receptor == spec.target_id), None
                     )
                     if not reference or docked is None:
+                        redock_skipped.append(
+                            {
+                                "target": spec.target_id,
+                                "pdb_id": pdb_id,
+                                "reference_ligand": spec.reference_ligand or "none",
+                                "status": (
+                                    "reference_not_retained" if not reference else "not_docked"
+                                ),
+                                "reason": (
+                                    f"the annotated reference ligand "
+                                    f"{spec.reference_ligand!r} is not among the co-crystal "
+                                    f"ligands kept from this structure "
+                                    f"({', '.join(sorted(receptor.cocrystal_ligands)) or 'none'})"
+                                    if not reference else
+                                    "no docking result was produced for this target"
+                                ),
+                            }
+                        )
                         continue
                     import numpy as np
 
@@ -459,6 +507,17 @@ def run_pipeline(
                     )
                 if redock_rows:
                     tables["redocking_validation"] = pd.DataFrame(redock_rows)
+                if redock_skipped:
+                    # Withheld, with the reason, rather than omitted: a target silently absent
+                    # from the validation table reads as one that passed.
+                    tables["redocking_withheld"] = pd.DataFrame(redock_skipped)
+                    LOG.info(
+                        "redocking withheld for %d of %d targets: %s",
+                        len(redock_skipped), len(specs),
+                        ", ".join(
+                            f"{row['target']} ({row['status']})" for row in redock_skipped
+                        ),
+                    )
 
             # --- ML rescoring -----------------------------------------------------
             if cfg.rescore.enabled:
@@ -509,17 +568,23 @@ def run_pipeline(
             solvation_warnings,
         )
 
+        # The backend assembles the complex itself from the prepared receptor and the ligand
+        # in its docked pose, because a complex PDB carries no bond orders and a ligand
+        # recovered from one cannot be parameterised. Retaining the posed ligand as an SDF is
+        # not yet part of the docking run, so these entries carry the receptor and report the
+        # missing pose file as the reason rather than inventing a rescored number.
         pose_entries: list[dict[str, Any]] = []
         for result in campaign.results:
+            receptor = campaign.receptors.get(result.receptor)
             for pose in result.poses[: cfg.solvation.max_poses_per_target]:
                 pose_entries.append(
                     {
                         "ligand": result.ligand,
                         "target": result.receptor,
                         "pose_rank": getattr(pose, "rank", 1),
-                        "dg_kcal_mol": getattr(pose, "dg_kcal_mol", float("nan")),
-                        "complex_pdb": getattr(result, "complex_path", None),
-                        "ligand_sdf": getattr(result, "ligand_path", None),
+                        "dg_kcal_mol": getattr(pose, "score", float("nan")),
+                        "receptor_pdb": getattr(receptor, "path", None),
+                        "ligand_sdf": getattr(result, "posed_ligand_sdf", None),
                     }
                 )
         solvated = rescore_poses(
@@ -527,6 +592,7 @@ def run_pipeline(
             backend=cfg.solvation.backend,
             solvent_model=cfg.solvation.solvent_model,
             work_dir=out_dir / "work" / "solvation",
+            minimise=cfg.solvation.minimise_pose,
         )
         if solvated:
             tables["solvated_rescoring"] = solvation_frame(solvated)

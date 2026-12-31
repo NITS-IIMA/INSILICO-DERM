@@ -7,8 +7,8 @@ authors:
     email: "agmpbl17.nitinb@iima.ac.in"
     affiliation: "Indian Institute of Management Ahmedabad (IIMA)"
     orcid: "https://orcid.org/0009-0009-2002-6746"
-version: 0.2.0
-date-released: 2026-12-30
+version: 0.2.1
+date-released: 2026-12-31
 license: MIT
 repository-code: "https://github.com/NITS-IIMA/INSILICO-DERM"
 url: "https://github.com/NITS-IIMA/INSILICO-DERM"

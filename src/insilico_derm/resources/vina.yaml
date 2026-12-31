@@ -124,9 +124,10 @@ prep_ion:
 # dominant interaction, so set a backend here and the report shows both numbers side by side.
 # Run `insilico-derm prep-ion doctor` to see whether one is installed.
 solvation:
-  backend: none                      # none | openmm_gbsa | amber_mmgbsa
-  solvent_model: GBn2
+  backend: none                      # none | openmm_gbsa
+  solvent_model: obc2
   max_poses_per_target: 1
+  minimise_pose: true               # relax the pose with heavy atoms restrained first
 
 benchmark:
   redock: false                      # a screen with no redocking result has no error bar

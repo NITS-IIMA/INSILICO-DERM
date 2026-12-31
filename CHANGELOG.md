@@ -3,6 +3,90 @@
 All notable changes to `insilico-derm` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] — 2026-12-31
+
+A correctness release. Three parts of 0.2.0 were reachable only on paths that no test and no CI job
+exercised, and all three were broken in ways that produced a plausible-looking result rather than an
+error. Nothing published from 0.2.0 is wrong — every fallback was recorded in the run it happened in
+— but the backends concerned did not do what their names said.
+
+### Fixed
+
+- **The Dimorphite-DL adapter had never run, and `prep-ion doctor` reported it as ready.** The
+  adapter imported `protonate` from `dimorphite_dl` and called it; in the 2.x line that name is a
+  *subpackage*, so the import succeeded and the call raised `TypeError` on every molecule. The
+  failure was caught and converted into a silent fallback to the built-in Henderson–Hasselbalch
+  estimator, so `--charge-mode dimorphite_enum` ran without Dimorphite-DL ever being consulted.
+  Three things kept it hidden: the pin `dimorphite-dl>=1.3` could not resolve to any 1.x release
+  (the last is 1.2.5), `dimorphite_available()` only tested that the module imported, and the `all`
+  extra omitted `speciation`, so CI never installed the library. The adapter now calls
+  `protonate_smiles`, the pin is `>=2.1`, `speciation` is part of `all`, and every `*_available()`
+  probe runs a real molecule through the backend instead of importing it.
+- **Implicit-solvent rescoring returned the wrong quantity.** `_openmm_rescore` reported the
+  absolute potential energy of the complex — of order 10⁴ kcal/mol — where the module documented,
+  and the report displayed, an interaction energy. It is now the three-point difference
+  `E(complex) − E(receptor) − E(ligand)`, every term evaluated at the same geometry, with the
+  bonded contribution carried through as `valence_residual_kcal_mol`: it must cancel to numerical
+  zero, and a non-zero value refuses to report a number rather than reporting a wrong one. The
+  complex is assembled from a prepared receptor and the posed ligand as an SDF, instead of being
+  read back from a complex PDB, because a PDB carries no bond orders and a ligand recovered from
+  one cannot be parameterised. An optional restrained minimisation relaxes hydrogen placement and
+  the closest contacts without letting the pose move; on a clashing test geometry it takes the
+  interaction energy from +3547 to +2.5 kcal/mol, which is the difference between a number that
+  measures the pose and one that measures the clash.
+- **Eight `reference_ligand` codes in the target panel did not match the deposited structures.**
+  COX-2 named `ID8` where 5KIR holds rofecoxib (`RCX`), IKK-β named `1S9` where 4KIK holds K-252a
+  (`KSA`), xanthine oxidase named `TEI` where 3NVY holds quercetin (`QUE`), tyrosinase named `TRO`
+  where 2Y9X holds tropolone (`0TR`), and RAR-α named `REA` where 3KMR holds the synthetic retinoid
+  `EQN`; MMP-1, MMP-3 and MMP-9 named no ligand at all though `RS2`, `DPS` and `L29` are deposited.
+  A wrong code does not fail loudly — redocking looks for a ligand the structure does not contain
+  and withholds the benchmark — so the docking setup silently lost the only internal validation it
+  has. Each code was checked against the deposited entry and carries the check in
+  `reference_ligand_note`. Fifteen of eighteen targets can now be redocked, against two before.
+
+### Added
+
+- **Molscrub as the primary open speciation backend** (`--charge-mode molscrub_states`), with
+  Dimorphite-DL second and a new `open_speciation` mode that tries them in order and records which
+  one answered. Molscrub is written alongside Meeko, so the state it produces reaches
+  `MoleculePreparation` as a molecule rather than as a SMILES string to be re-parsed; a `Microstate`
+  now carries that molecule, and the PDBQT writer uses it.
+- **`SpeciationPlan.backends_that_answered()`**, which reports what actually ran as distinct from
+  what was asked for. A run can no longer claim a backend that was never consulted.
+- **`SkinTarget.redock_eligibility`**, derived from the annotation rather than declared beside it,
+  and a `redocking_withheld` table giving every target that cannot be redocked and which kind of gap
+  it is: `model_only` (NOX4, a homology model with no deposited structure), `not_a_pocket` (IL-6 and
+  IL-1β, annotated protein–protein interfaces) or `no_deposited_ligand` (elastase and hyaluronidase,
+  both apo). A target silently absent from the validation table reads as one that passed.
+- **Xanthine oxidase's cofactors** (`ZXF`, `FAD`, `FES`) are now declared as `required_cofactors`,
+  so receptor preparation keeps the molybdopterin and flavin centres the site is made of, while the
+  inhibitor is what redocking reproduces.
+- **39 contract tests** across the three modules that had no coverage at all: the speciation
+  adapters, the solvation backend and the dossier importers, plus the panel's redocking
+  eligibility. A dedicated CI job installs the `solvation` extra and runs the three-point energy
+  against a real force field.
+
+### Changed
+
+- `[solvation]` is a real extra: OpenMM has shipped manylinux wheels since 8.2, so the note that pip
+  could not install it no longer held. `openff-toolkit` is gated on Python 3.12, which it now
+  requires. `openmmforcefields` is deliberately excluded — its only PyPI release is a yanked source
+  distribution and its GAFF path pulls AmberTools from conda — so the backend rescores a ligand the
+  Amber force field can type and names the missing generator when it cannot.
+- `meeko` is pinned `>=0.6,<0.10`: 0.9 moved the PDBQT writer, and the fallback for that is a
+  `try`/`except` rather than a tested path.
+- Solvent models are named as the Amber force-field files are (`obc1`, `obc2`, `hct`, `gbn`,
+  `gbn2`), and the default is now `obc2`.
+- The rescoring table reports `nonbonded_kcal_mol` where it previously reported
+  `electrostatic_kcal_mol`. OpenMM's `NonbondedForce` computes Lennard-Jones together with Coulomb,
+  so the old name claimed a decomposition that had not been made.
+
+### Removed
+
+- The `amber_mmgbsa` backend. It raised on every call, because AmberTools' `MMPBSA.py` needs
+  prepared topologies this package does not build. A backend that can never answer is worse than an
+  absent one: it appears in `doctor` as a choice and spends a run arriving at a skip.
+
 ## [0.2.0] — 2026-12-30
 
 Unifies receptor docking, charge-aware ligand preparation, bulk surface-film behaviour and

@@ -41,6 +41,10 @@ class SkinTarget:
     required_cofactors: tuple[str, ...] = ()
     #: Why the site is annotated the way it is, carried into the report verbatim.
     tractability_note: str = ""
+    #: How ``reference_ligand`` was established, carried into the report verbatim. A redocking
+    #: benchmark reproduces this ligand's deposited pose, so a wrong code does not fail loudly:
+    #: it silently withholds the only validation the docking setup has.
+    reference_ligand_note: str = ""
     extra: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -58,6 +62,10 @@ class SkinTarget:
             "pocket_tractability": self.pocket_tractability,
             "required_cofactors": ";".join(self.required_cofactors) or "none",
             "tractability_note": self.tractability_note,
+            "reference_ligand": self.reference_ligand or "none",
+            "reference_ligand_note": self.reference_ligand_note,
+            "redock_eligible": self.redock_eligibility[0],
+            "redock_skip_reason": self.redock_eligibility[1] or "none",
             "site_center": (
                 ";".join(f"{v:.3f}" for v in self.site_center) if self.site_center else "derived"
             ),
@@ -67,6 +75,33 @@ class SkinTarget:
     def is_pocket(self) -> bool:
         """True when the site is an enclosed cavity rather than a surface patch."""
         return self.pocket_tractability in ("cavity", "metal_chelate")
+
+    @property
+    def redock_eligibility(self) -> tuple[bool, str]:
+        """Whether a redocking benchmark is possible here, and the reason when it is not.
+
+        Derived from the annotation rather than declared beside it, so the two cannot drift
+        apart. A target that cannot be redocked is not a defect to hide: it is a target whose
+        docking setup carries no internal validation, and the run has to be able to say which
+        ones those are.
+        """
+        if self.requires_homology_model or not self.pdb_id:
+            return False, (
+                "model_only: there is no deposited structure for this target, so there is no "
+                "experimental pose to reproduce"
+            )
+        if not self.is_pocket:
+            return False, (
+                f"not_a_pocket: the site is annotated {self.pocket_tractability}, where a "
+                f"docking score reports surface complementarity rather than occupancy of a "
+                f"cavity, so reproducing a pose would not validate anything"
+            )
+        if not self.reference_ligand:
+            return False, (
+                "no_deposited_ligand: the structure carries no active-site ligand to redock. "
+                "Redock a known inhibitor against a holo structure of this target instead"
+            )
+        return True, ""
 
 
 @dataclass(slots=True)
@@ -149,7 +184,8 @@ def load_target_panel(path: str | Path) -> SkinTargetPanel:
         raise ValueError(f"{path} has no 'targets' list")
     known = {
         "id", "name", "pdb_id", "layer", "cell_types", "process", "marker",
-        "reference_ligand", "site_center", "site_residues", "positive_control",
+        "reference_ligand", "reference_ligand_note", "site_center", "site_residues",
+        "positive_control",
         "requires_homology_model", "pocket_tractability", "required_cofactors",
         "tractability_note",
     }
@@ -170,6 +206,7 @@ def load_target_panel(path: str | Path) -> SkinTargetPanel:
                 process=str(entry["process"]),
                 marker=entry.get("marker"),
                 reference_ligand=entry.get("reference_ligand"),
+                reference_ligand_note=str(entry.get("reference_ligand_note") or ""),
                 site_center=tuple(float(v) for v in center) if center else None,  # type: ignore[arg-type]
                 site_residues=tuple(str(r) for r in (entry.get("site_residues") or ())),
                 positive_control=entry.get("positive_control"),

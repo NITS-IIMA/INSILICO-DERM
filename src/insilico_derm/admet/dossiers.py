@@ -291,6 +291,16 @@ def reconcile_with_local(
         )
     )
     if name_column is None or flag_column is None:
+        # An empty table here would read as "the expert systems and the local alerts agree",
+        # which is the opposite of what happened: the local frame simply did not carry the
+        # columns needed to compare them.
+        LOG.warning(
+            "dossier reconciliation produced nothing: the local safety frame has no %s column "
+            "and no %s column (columns present: %s)",
+            "ligand-name" if name_column is None else "safety-flag",
+            local_flag_column,
+            ", ".join(map(str, local_safety.columns)) or "none",
+        )
         return pd.DataFrame()
 
     local = local_safety[[name_column, flag_column]].rename(

@@ -152,8 +152,17 @@ class PrepIonConfig(_Base):
     ``obabel_ph74``
         Open Babel re-assigns protonation at a fixed pH. Convenient, and it silently
         overrides the input: paired charge states collapse into byte-identical files.
+    ``molscrub_states``
+        Molscrub assigns the protonation and tautomer state (open-source). Written alongside
+        Meeko, so the molecule that was speciated is the molecule written to PDBQT. The
+        preferred open backend when one dominant state is wanted.
     ``dimorphite_enum``
-        Dimorphite-DL enumerates microstates over a pH window (open-source).
+        Dimorphite-DL enumerates microstates over a pH window (open-source). Reach for this
+        when the question is how many states coexist across the skin's pH gradient.
+    ``open_speciation``
+        Try the open backends in order - Molscrub, then Dimorphite-DL, then the built-in
+        estimator - and record which one answered. ``backends_that_answered()`` on the plan
+        reports what actually ran, as distinct from what was asked for.
     ``epik_ligprep`` / ``moka_speciation``
         Schrodinger Epik/LigPrep or Molecular Discovery MoKa, with state penalties and
         populations. Both are licensed; without a licence the run falls back and says so.
@@ -161,7 +170,13 @@ class PrepIonConfig(_Base):
 
     enabled: bool = True
     charge_mode: Literal[
-        "preserve_input", "obabel_ph74", "dimorphite_enum", "epik_ligprep", "moka_speciation"
+        "preserve_input",
+        "obabel_ph74",
+        "molscrub_states",
+        "dimorphite_enum",
+        "open_speciation",
+        "epik_ligprep",
+        "moka_speciation",
     ] = "preserve_input"
     #: pH at which species are enumerated. The skin surface sits at 4.5-5.5 and the viable
     #: layers at 7.4, and an ionisable group can change charge between the two.
@@ -181,9 +196,13 @@ class PrepIonConfig(_Base):
 class SolvationConfig(_Base):
     """Implicit-solvent rescoring of docked poses, reported beside the raw Vina score."""
 
-    backend: Literal["none", "openmm_gbsa", "amber_mmgbsa"] = "none"
-    solvent_model: Literal["GBn2", "OBC2", "HCT"] = "GBn2"
+    backend: Literal["none", "openmm_gbsa"] = "none"
+    solvent_model: Literal["obc1", "obc2", "hct", "gbn", "gbn2"] = "obc2"
     max_poses_per_target: int = Field(default=1, ge=1, le=20)
+    #: Relax the pose with its heavy atoms restrained before the single points are taken. A
+    #: docked pose comes out of a scoring function, not a force field, so without this the
+    #: energy is usually dominated by hydrogen placement and the closest contacts.
+    minimise_pose: bool = True
 
 
 class BenchmarkConfig(_Base):
