@@ -499,7 +499,20 @@ def _openmm_rescore(
     except SolvationUnavailable:
         raise
     except Exception as exc:  # pragma: no cover - third-party failure surface
-        raise SolvationUnavailable(f"OpenMM rescoring failed: {exc}") from exc
+        # "No template found for residue N (UNK)" is what a missing SMIRNOFF generator looks
+        # like from inside createSystem: the ligand arrives as an unnamed residue the Amber
+        # force field has never heard of. Reported bare, it reads as a defect in the pose or
+        # the receptor, so the actual cause is named here.
+        detail = str(exc)
+        if "No template found" in detail and not smirnoff_generator_available():
+            raise SolvationUnavailable(
+                f"OpenMM rescoring failed: {detail} This is the docked ligand, which the "
+                f"Amber force field cannot type on its own. Typing an arbitrary small "
+                f"molecule needs a SMIRNOFF residue-template generator from "
+                f"openmmforcefields, whose only PyPI release is yanked: conda install -c "
+                f"conda-forge openmmforcefields. Nothing is wrong with the pose."
+            ) from exc
+        raise SolvationUnavailable(f"OpenMM rescoring failed: {detail}") from exc
 
     return interaction_from_terms(
         complex_terms,

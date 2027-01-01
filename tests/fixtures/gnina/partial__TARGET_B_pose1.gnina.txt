@@ -1,0 +1,9 @@
+SYNTHETIC TEST DATA - not a recording of any gnina run. Hand-written to exercise
+gnina.parse_gnina_output; the values below are invented and describe no real molecule.
+Case: CNN pose score present, CNNvariance absent. A quantity that was not printed must be
+absent from the result rather than defaulted to zero, because zero is a legitimate value for
+every one of these.
+
+Affinity: -4.10000 (kcal/mol)
+CNNscore: 0.55000
+CNNaffinity: 4.90000

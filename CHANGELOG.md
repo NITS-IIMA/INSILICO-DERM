@@ -3,6 +3,62 @@
 All notable changes to `insilico-derm` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Stage 2: a second opinion about the poses Stage 1 liked.** A docking score ranks poses with one
+  empirical function and nothing else. Stage 2 asks three further questions about the same geometry
+  and reports each answer beside the docking score, never in place of it, so that disagreement is
+  visible rather than resolved silently.
+  - **Posed ligands are kept on disk.** `DockingResult` now carries `receptor_pdb`,
+    `receptor_pdbqt` and `poses_file`, and `docking.poses` splits a multi-model PDBQT into one
+    file per pose and rebuilds each as an SDF. The rebuild goes back through Meeko, not by
+    transplanting coordinates by atom index: Meeko merges non-polar hydrogens, so a ligand
+    arrives at the engine with fewer atoms than it left with, and an index-matched transplant
+    would place a hydrogen's coordinates on a carbon for every molecule with a methyl group,
+    producing a file that still looks like a molecule. A pose whose SDF cannot be rebuilt keeps
+    its PDBQT and its score, with the reason recorded.
+  - **Orthogonal rescoring (`tables/orthogonal_rescoring.csv`).** Vinardo is a different empirical
+    function reachable through `--scoring` on the Vina binary the package already installs, so it
+    costs no new dependency. A rescored value that differs from the docking score by more than
+    `stage2.disagreement_kcal_mol` is reported as a caveat on the ranking. AD4 is offered but
+    refused without `ad4_maps_prefix`: it scores against AutoGrid affinity maps rather than a
+    receptor structure, AutoGrid is not in the Vina distribution, and Vina answers a receptor
+    under `--scoring ad4` with "No receptor allowed". The refusal is made once, with that
+    explanation, rather than once per pose.
+  - **Pose plausibility (`tables/pose_plausibility.csv`).** PoseBusters checks whether the pose is
+    a molecule that could exist and, with the receptor, whether it interpenetrates it. A ligand
+    placed inside its receptor can score well *because* of the overlap, which is the failure a
+    score-driven funnel is most likely to promote. Failing poses are marked, never dropped:
+    removing them would hide a defect in the grid box or the receptor preparation behind a
+    shorter table.
+  - **CNN pose scoring (`tables/cnn_rescoring.csv`).** gnina reports `CNNscore`, a pose-confidence
+    value from a network trained on observed complexes, and `CNNaffinity`. It is distributed as a
+    GitHub release binary or a container image, not on PyPI or conda-forge, so it is opt-in and
+    this package neither installs nor fetches one. `stage2.gnina_fixture_dir` supplies clearly
+    labelled stand-in output so the parsing and reporting path is exercised in CI; every row from
+    it is marked `result_source=fixture` and the report says the values were not computed for
+    those poses.
+- **`GNINA_RESCORED` and `QSAR_IMPORTED` provenance tags.** A CNN pose score and an
+  implicit-solvent energy are different claims and do not share a tag. `QSAR_IMPORTED` carries no
+  vendor name, so the source goes in a column and a further tool needs no new tag.
+- **`stage2` configuration block and the `--stage2`, `--rescoring`, `--gnina-binary` and
+  `--gnina-fixtures` options on `pipeline`.** Stage 2 is off by default; the latter three imply it.
+
+### Changed
+
+- **Implicit-solvent rescoring can now actually run from `pipeline`.** 0.2.1 corrected the backend
+  to a three-point interaction energy, but no stage retained the posed ligand, so every pose was
+  reported as skipped. Stage 2 now writes those SDFs and the solvation stage reuses them rather
+  than splitting the poses again. With Stage 2 off, the run says that no pose can be rescored
+  instead of leaving a table of skipped rows unexplained.
+- **A ligand the Amber force field cannot type now names that as the cause.** The failure surfaced
+  as `No template found for residue N (UNK)`, which reads as a defect in the pose or the receptor.
+  It is the docked ligand, and typing an arbitrary small molecule needs a SMIRNOFF residue-template
+  generator from `openmmforcefields`, whose only PyPI release is yanked. The message says so and
+  says the pose is fine.
+
 ## [0.2.1] — 2026-12-31
 
 A correctness release. Three parts of 0.2.0 were reachable only on paths that no test and no CI job

@@ -398,6 +398,32 @@ def pipeline(
         None, "--solvation",
         help="Implicit-solvent rescoring backend: none | openmm_gbsa.",
     ),
+    stage2: bool = typer.Option(
+        False, "--stage2",
+        help=(
+            "Enable Stage 2: retain each pose, rescore it with a second scoring function and "
+            "check that it is a plausible geometry. Reported beside the docking score."
+        ),
+    ),
+    rescoring: Optional[str] = typer.Option(
+        None, "--rescoring",
+        help=(
+            "Comma-separated Stage 2 scoring functions: vina | vinardo | ad4. Implies "
+            "--stage2. ad4 also needs stage2.ad4_maps_prefix, because it scores against "
+            "AutoGrid maps rather than a receptor."
+        ),
+    ),
+    gnina_binary: Optional[Path] = typer.Option(
+        None, "--gnina-binary",
+        help="Path to a gnina binary for CNN pose scoring. Implies --stage2.",
+    ),
+    gnina_fixtures: Optional[Path] = typer.Option(
+        None, "--gnina-fixtures",
+        help=(
+            "Directory of stand-in gnina output to read instead of running it. Implies "
+            "--stage2; results are marked as coming from a fixture."
+        ),
+    ),
 ) -> None:
     """Run every stage and write the full report bundle."""
     from insilico_derm.pipeline import run_pipeline
@@ -415,6 +441,18 @@ def pipeline(
         cfg.surface_film.enabled = True
     if seepage_stage:
         cfg.seepage.enabled = True
+    if rescoring is not None:
+        cfg.stage2.rescoring_functions = [
+            part.strip() for part in rescoring.split(",") if part.strip()
+        ]  # validated by the pydantic model
+    if gnina_binary is not None:
+        cfg.stage2.gnina_binary = gnina_binary
+        cfg.stage2.gnina = True
+    if gnina_fixtures is not None:
+        cfg.stage2.gnina_fixture_dir = gnina_fixtures
+        cfg.stage2.gnina = True
+    if stage2 or rescoring is not None or cfg.stage2.gnina:
+        cfg.stage2.enabled = True
     result = run_pipeline(
         cfg, ligand_source=ligands, receptor_dir=receptors,
         target_ids=_targets(targets), assay_csv=assays,

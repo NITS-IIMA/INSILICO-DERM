@@ -93,6 +93,8 @@ jobs:
           print('openmm', openmm.version.version, '/ openff-toolkit', openff.toolkit.__version__)"
       - name: The three-point interaction energy runs against a real force field
         run: pytest -q tests/test_phase0_contracts.py
+      - name: Stage 2 hands its retained poses to the solvated stage
+        run: pytest -q tests/test_stage2_contracts.py
       - name: Doctor reports the backend as usable rather than guessing
         run: insilico-derm prep-ion doctor
 

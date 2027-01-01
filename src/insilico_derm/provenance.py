@@ -9,9 +9,19 @@ The tags, and what each one promises:
 ``VINA_DOCKING``
     A raw AutoDock Vina (or smina/gnina) score for a pose. An empirical scoring-function
     minimum, not a free energy, and with no electrostatic or desolvation term.
+``GNINA_RESCORED``
+    A convolutional-network pose score or predicted affinity from gnina. A model output
+    trained on observed complexes, carrying its own sign convention and units: ``CNNscore``
+    is a pose confidence in [0, 1] and ``CNNaffinity`` a predicted pK, neither comparable with
+    a Vina score.
+``QSAR_IMPORTED``
+    An endpoint prediction imported from an external QSAR tool. The tool, the model, its
+    applicability-domain flag and its reliability score travel in their own columns, so the
+    tag does not have to name a vendor and does not change when another tool is added.
 ``RESCORED_SOLVATED``
-    A docking pose re-scored with an implicit-solvent method (MM-GBSA or an OpenMM/AmberTools
-    adapter). Adds the electrostatics and desolvation that the docking score omits.
+    A docking pose re-scored as a single-trajectory MM-GBSA interaction energy through the
+    OpenMM implicit-solvent backend. Adds the electrostatics and desolvation that the docking
+    score omits. Reported beside the docking score, never in place of it.
 ``PREDICTED_MODEL``
     A quantitative model output derived from other model outputs - the Hill marker surrogate,
     the ADME/T rule set, the Potts-Guy penetration estimate.
@@ -36,7 +46,9 @@ from typing import Final, Literal
 
 ProvenanceTag = Literal[
     "VINA_DOCKING",
+    "GNINA_RESCORED",
     "RESCORED_SOLVATED",
+    "QSAR_IMPORTED",
     "PREDICTED_MODEL",
     "PREDICTED_FILM_MODEL",
     "PREDICTED_SEEPAGE_MODEL",
@@ -47,7 +59,9 @@ ProvenanceTag = Literal[
 
 PROVENANCE_TAGS: Final[tuple[str, ...]] = (
     "VINA_DOCKING",
+    "GNINA_RESCORED",
     "RESCORED_SOLVATED",
+    "QSAR_IMPORTED",
     "PREDICTED_MODEL",
     "PREDICTED_FILM_MODEL",
     "PREDICTED_SEEPAGE_MODEL",
@@ -62,6 +76,16 @@ PROVENANCE_LEGEND: Final[dict[str, str]] = {
         "Raw docking score from AutoDock Vina or a compatible engine. An empirical "
         "scoring-function minimum, not a measured free energy; carries no explicit "
         "electrostatic or desolvation term."
+    ),
+    "GNINA_RESCORED": (
+        "Convolutional-network pose score or predicted affinity from gnina, trained on "
+        "observed complexes. CNNscore is a pose confidence in [0, 1]; CNNaffinity is a "
+        "predicted pK, so larger is tighter. Neither shares units or sign with a Vina score."
+    ),
+    "QSAR_IMPORTED": (
+        "Endpoint prediction imported from an external QSAR tool, with its source, model, "
+        "applicability-domain flag and reliability score in their own columns. A model "
+        "output, and only usable where the applicability domain covers the species."
     ),
     "RESCORED_SOLVATED": (
         "Docking pose re-scored with an implicit-solvent method, adding the electrostatics "
@@ -96,6 +120,8 @@ PROVENANCE_LEGEND: Final[dict[str, str]] = {
 MODEL_ONLY_TAGS: Final[frozenset[str]] = frozenset(
     {
         "VINA_DOCKING",
+        "GNINA_RESCORED",
+        "QSAR_IMPORTED",
         "RESCORED_SOLVATED",
         "PREDICTED_MODEL",
         "PREDICTED_FILM_MODEL",

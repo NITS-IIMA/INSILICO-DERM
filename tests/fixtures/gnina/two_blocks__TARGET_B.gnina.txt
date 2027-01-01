@@ -1,0 +1,15 @@
+SYNTHETIC TEST DATA - not a recording of any gnina run. Hand-written to exercise
+gnina.parse_gnina_output; the values below are invented and describe no real molecule.
+Case: two pose blocks in one output, so the parser must keep them in order and must not
+collapse them into one. No per-pose header line is present, which is deliberate: the blocks are
+matched by position, not by a heading.
+
+Affinity: -6.41120 (kcal/mol)
+CNNscore: 0.66315
+CNNaffinity: 5.90412
+CNNvariance: 0.05220
+
+Affinity: -5.88300 (kcal/mol)
+CNNscore: 0.41208
+CNNaffinity: 5.21104
+CNNvariance: 0.07731

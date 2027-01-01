@@ -84,6 +84,11 @@ insilico-derm/
 │   │   ├── interactions.py         # H-bond / hydrophobic / pi-pi / cation-pi / salt / metal
 │   │   ├── affinity.py             # Ki, pKi, LE, LELP, LLE, ddG vs control
 │   │   ├── rmsd.py                 # symmetry-corrected RMSD + redocking validation
+│   │   ├── poses.py                # Stage 2: split retained poses, rebuild each as an SDF
+│   │   ├── rescoring.py            # Stage 2: Vinardo / AD4 rescoring of a retained pose
+│   │   ├── pose_quality.py         # Stage 2: PoseBusters plausibility, blocking vs warning
+│   │   ├── gnina.py                # Stage 2: CNN pose score, opt-in binary or labelled stand-in
+│   │   ├── solvation.py            # implicit-solvent interaction energy (OpenMM GB)
 │   │   └── runner.py               # ligand x target campaign orchestration
 │   ├── ml/                         # features, scaffold splits + leakage report, ensemble rescore
 │   ├── admet/                      # offline rule-based ADME/T + third-party import adapters
@@ -352,6 +357,10 @@ insilico-derm seepage         --ligands data/demo/ingredients.csv # 5-compartmen
 insilico-derm benchmark redock     -r receptors/ -c configs/vina.yaml
 insilico-derm benchmark enrichment --actives actives.csv --decoys library.csv -r receptors/
 
+# Stage 2 - a second opinion about the poses Stage 1 liked (needs a real engine):
+insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
+  --stage2 --rescoring vinardo --out reports/stage2-run
+
 # Everything at once, with the charge state preserved and both polymer stages on:
 insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
   --charge-mode preserve_input --film --seepage --out reports/full-run
@@ -429,6 +438,10 @@ reports/demo-run/
 | `applicability_domain` | Entity class, whether it was declared or inferred, MW, formal charge, counted repeat units, and the per-stage verdict with its reason |
 | `speciation_summary` / `ligand_speciation` | The ionisation state **actually docked**, the backend that decided it, the contributing groups with their pKa and fraction ionised, and whether the submitted state was overridden |
 | `charge_collapse_audit` | Every prepared docking input with its content hash, declared formal charge and atom count. Two species with different declared charges sharing a hash is a failed run, not a result |
+| `retained_poses` | Each pose carried into Stage 2 with the files kept for it, and the reason where an SDF could not be rebuilt |
+| `orthogonal_rescoring` | The same pose scored by a second empirical function (Vinardo), the difference against the docking score, and the reason where a function could not be run |
+| `pose_plausibility` | Per pose: the PoseBusters checks that ran, which failed, and whether any failure is disqualifying — a pose that interpenetrates its receptor can score well *because* of the overlap |
+| `cnn_rescoring` | gnina `CNNscore` (pose confidence) and `CNNaffinity`, with `result_source` saying whether the value was computed here or came from a labelled stand-in |
 | `solvated_rescoring` | Raw Vina ΔG beside the implicit-solvent recomputation, with the electrostatic and solvation terms separated and the difference between the two stated |
 | `redock_benchmark` | Per target: the deposited ligand recovered, symmetry-aware RMSD of the top-scored and best pose, and a plain-language verdict — or the reason the target was skipped |
 | `enrichment_benchmark` | AUROC, BEDROC (α = 20), EF@1/5/10 %, active and decoy counts, and the withholding reason where the set was too small to report |
@@ -724,7 +737,7 @@ real compound library: generating them would measure the generator.
 | --- | --- | --- |
 | **AutoDock Vina** | Apache-2.0 | Free for academic and commercial use. Adapter: `docking/external.py`. |
 | **smina** | GPL-2.0 | Vina fork with custom scoring functions and SDF I/O. |
-| **GNINA** | Apache-2.0 | Adds CNN pose scoring; a CUDA GPU is strongly recommended. |
+| **GNINA** | Apache-2.0 | Optional Stage 2 CNN pose scoring (`CNNscore`, `CNNaffinity`), adapter `docking/gnina.py`. Distributed as a GitHub release binary or a container image, not on PyPI or conda-forge, so this package neither installs nor fetches one: pass its path. A CUDA GPU is strongly recommended; `--no_gpu` works but is slow. |
 | **Open Babel** | GPL-2.0 | Used only to convert PDB/SDF → PDBQT. Required by the Vina adapter. |
 | **RDKit** | BSD-3-Clause | Core dependency. |
 | **xtb (GFN2-xTB)** | LGPL-3.0 | Optional. Without it, electronic terms are explicitly tagged proxies. |
@@ -736,7 +749,8 @@ real compound library: generating them would measure the generator.
 | **Meeko** | LGPL-2.1 | Converts RDKit molecules straight to PDBQT, removing Open Babel from the ligand path, which is what preserves the submitted charge state. |
 | **Dimorphite-DL** | Apache-2.0 | Optional protomer enumeration across a pH window. |
 | **OpenMM, openff-toolkit** | MIT / Apache-2.0 | Optional implicit-solvent rescoring (GBn2). conda-forge. |
-| **AmberTools (MMPBSA.py)** | GPL-3.0 / LGPL | Optional MM-GBSA rescoring. conda-forge. |
+| **PoseBusters** | BSD-3-Clause | Optional Stage 2 pose plausibility: whether the pose is a molecule that could exist and whether it interpenetrates the receptor. Adapter `docking/pose_quality.py`. |
+| **openmmforcefields** | MIT | Optional, and **not** a dependency of the `solvation` extra: its only PyPI release is a yanked source distribution, so it is conda-only. Without it, implicit-solvent rescoring runs for a ligand the Amber force field already types and names what is missing for any other. |
 | **Schrödinger Epik / LigPrep** | Commercial (site licence) | **Not wrapped and not required.** Run them yourself and import the output with `prep_ion.adapters.import_epik_states`, which reads `r_epik_State_Penalty` and converts penalties to Boltzmann populations. Without a licence the built-in Henderson-Hasselbalch triage is used and the report says so. |
 | **Molecular Discovery MoKa** | Commercial (site licence) | Same arrangement, via `import_moka_states`. |
 | **Lhasa Derek Nexus / Sarah Nexus** | Commercial (site licence) | **Never called.** Their determinations are what an ICH M7 assessment rests on and this package's SMARTS screen is not; import an export with `admet.dossiers.import_derek` / `import_sarah` and the reconciliation table reports where the two disagree, in both directions. |
@@ -746,8 +760,8 @@ real compound library: generating them would measure the generator.
 
 The open-source path is complete and is what runs by default: RDKit for cheminformatics, a curated
 SMARTS/pKa table through Henderson-Hasselbalch for speciation, Meeko for charge-preserving PDBQT,
-AutoDock Vina for docking, optional OpenMM or AmberTools for solvated rescoring, scipy and
-statsmodels for the statistics. Nothing in that path needs a licence.
+AutoDock Vina for docking and for Vinardo rescoring, PoseBusters for pose plausibility, optional
+OpenMM for solvated rescoring, scipy and statsmodels for the statistics. Nothing in that path needs a licence.
 
 The commercial tools do two things the open-source path cannot. Epik and MoKa predict pKa with
 trained models and report state penalties, where the built-in table is a triage rule over curated

@@ -1,0 +1,11 @@
+SYNTHETIC TEST DATA - not a recording of any gnina run. Hand-written to exercise
+gnina.parse_gnina_output; the values below are invented and describe no real molecule.
+Case: CNN pose score below the confidence floor, so the warning path fires even though a
+plausible-looking affinity is present. A negative affinity next to a low pose score is exactly
+the combination the warning exists for.
+
+Affinity: -6.02844 (kcal/mol)
+RMSD: 0.00000
+CNNscore: 0.21936
+CNNaffinity: 3.84201
+CNNvariance: 0.11508

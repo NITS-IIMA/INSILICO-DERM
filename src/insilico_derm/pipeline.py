@@ -346,7 +346,9 @@ def run_pipeline(
                 cfg.docking, cfg.prep, work_dir=out_dir / "work",
                 charge_mode=cfg.prep_ion.charge_mode if cfg.prep_ion.enabled else "obabel_ph74",
                 ligand_writer=cfg.prep_ion.writer,
-                keep_pose_files=cfg.solvation.backend != "none",
+                keep_pose_files=(
+                    cfg.stage2.enabled or cfg.solvation.backend != "none"
+                ),
             )
             campaign = runner.run(ligands, specs)
 
@@ -556,6 +558,111 @@ def run_pipeline(
         else:
             LOG.warning("no receptor files matched the target panel; docking skipped")
 
+    # --- Stage 2: a second opinion about the poses Stage 1 liked --------------------
+    # Three different questions about the same geometry - does another scoring function agree,
+    # is the pose a molecule at all, and does a network trained on observed complexes
+    # recognise it - each answered beside the docking score, never in place of it. Retaining
+    # the pose files is what makes any of it, and the implicit-solvent pass below, possible.
+    stage2_poses: list[dict[str, Any]] = []
+    if cfg.stage2.enabled and campaign is not None:
+        from insilico_derm.docking.poses import PoseExportError, retain_poses
+
+        pose_dir = out_dir / "work" / "poses"
+        retained_rows: list[dict[str, Any]] = []
+        for result in campaign.results:
+            if result.poses_file is None:
+                run_warnings.append(
+                    f"{result.ligand} at {result.receptor}: the engine kept no pose file, so "
+                    f"no Stage 2 check could be run on this pose. The mock engine does not "
+                    f"write one; a real docking run does."
+                )
+                continue
+            try:
+                retained = retain_poses(
+                    result.poses_file, pose_dir,
+                    ligand=result.ligand, target=result.receptor,
+                    max_poses=cfg.stage2.max_poses_per_target,
+                    write_sdf=cfg.stage2.retain_pose_files,
+                )
+            except PoseExportError as exc:
+                run_warnings.append(
+                    f"{result.ligand} at {result.receptor}: the docked poses could not be "
+                    f"split for Stage 2 ({exc})"
+                )
+                continue
+            scores = sorted(result.poses, key=lambda pose: pose.score)
+            for entry in retained:
+                pose = (
+                    scores[entry.pose_rank - 1]
+                    if entry.pose_rank <= len(scores) else None
+                )
+                row = entry.as_dict()
+                row.update(
+                    {
+                        "docking_dg_kcal_mol": (
+                            float(pose.score) if pose is not None else float("nan")
+                        ),
+                        "receptor_pdb": (
+                            str(result.receptor_pdb) if result.receptor_pdb else ""
+                        ),
+                        "receptor_pdbqt": (
+                            str(result.receptor_pdbqt) if result.receptor_pdbqt else ""
+                        ),
+                    }
+                )
+                stage2_poses.append(row)
+                retained_rows.append(row)
+        if retained_rows:
+            tables["retained_poses"] = pd.DataFrame(retained_rows)
+
+    if stage2_poses and cfg.stage2.rescoring_functions:
+        from insilico_derm.docking.rescoring import (
+            rescore_poses_with,
+            rescoring_frame,
+            rescoring_warnings,
+        )
+
+        orthogonal = rescore_poses_with(
+            stage2_poses,
+            scoring_functions=tuple(cfg.stage2.rescoring_functions),
+            binary=cfg.stage2.vina_binary,
+            maps_prefix=cfg.stage2.ad4_maps_prefix,
+        )
+        if orthogonal:
+            tables["orthogonal_rescoring"] = rescoring_frame(orthogonal)
+            run_warnings.extend(
+                rescoring_warnings(
+                    orthogonal, disagreement_kcal_mol=cfg.stage2.disagreement_kcal_mol
+                )
+            )
+
+    if stage2_poses and cfg.stage2.pose_checks:
+        from insilico_derm.docking.pose_quality import (
+            check_poses,
+            pose_quality_frame,
+            pose_quality_warnings,
+        )
+
+        quality = check_poses(stage2_poses, config=cfg.stage2.pose_check_config)
+        if quality:
+            tables["pose_plausibility"] = pose_quality_frame(quality)
+            run_warnings.extend(pose_quality_warnings(quality))
+
+    if stage2_poses and cfg.stage2.gnina:
+        from insilico_derm.docking.gnina import gnina_frame, gnina_warnings, rescore_poses_cnn
+
+        cnn = rescore_poses_cnn(
+            stage2_poses,
+            binary=cfg.stage2.gnina_binary,
+            fixture_dir=cfg.stage2.gnina_fixture_dir,
+            cnn_scoring=cfg.stage2.gnina_cnn_scoring,
+        )
+        if cnn:
+            tables["cnn_rescoring"] = gnina_frame(cnn)
+            run_warnings.extend(
+                gnina_warnings(cnn, low_pose_confidence=cfg.stage2.gnina_low_confidence)
+            )
+
     # --- implicit-solvent rescoring -------------------------------------------------
     # Vina's function has no electrostatic or desolvation term, which is the dominant
     # interaction for a charged species. Rescoring is reported beside the raw score, never
@@ -570,21 +677,37 @@ def run_pipeline(
 
         # The backend assembles the complex itself from the prepared receptor and the ligand
         # in its docked pose, because a complex PDB carries no bond orders and a ligand
-        # recovered from one cannot be parameterised. Retaining the posed ligand as an SDF is
-        # not yet part of the docking run, so these entries carry the receptor and report the
-        # missing pose file as the reason rather than inventing a rescored number.
+        # recovered from one cannot be parameterised. Stage 2 has already split the poses and
+        # written each one as an SDF, so those are reused rather than split again. With
+        # Stage 2 off there are no pose SDFs at all, which is a configuration that cannot
+        # produce a single rescored number, so it is reported rather than attempted.
+        if not cfg.stage2.enabled:
+            run_warnings.append(
+                "implicit-solvent rescoring needs the posed ligand as an SDF, which only "
+                "Stage 2 writes, so every pose will be reported as skipped. Enable stage2 "
+                "(--stage2) to rescore."
+            )
+        by_pose = {
+            (row["ligand"], row["target"], row["pose_rank"]): row for row in stage2_poses
+        }
         pose_entries: list[dict[str, Any]] = []
         for result in campaign.results:
-            receptor = campaign.receptors.get(result.receptor)
-            for pose in result.poses[: cfg.solvation.max_poses_per_target]:
+            ranked = sorted(result.poses, key=lambda pose: pose.score)
+            for rank, pose in enumerate(
+                ranked[: cfg.solvation.max_poses_per_target], start=1
+            ):
+                stage2_row = by_pose.get((result.ligand, result.receptor, rank), {})
                 pose_entries.append(
                     {
                         "ligand": result.ligand,
                         "target": result.receptor,
-                        "pose_rank": getattr(pose, "rank", 1),
+                        "pose_rank": rank,
                         "dg_kcal_mol": getattr(pose, "score", float("nan")),
-                        "receptor_pdb": getattr(receptor, "path", None),
-                        "ligand_sdf": getattr(result, "posed_ligand_sdf", None),
+                        "receptor_pdb": (
+                            stage2_row.get("receptor_pdb")
+                            or (str(result.receptor_pdb) if result.receptor_pdb else None)
+                        ),
+                        "ligand_sdf": stage2_row.get("pose_sdf") or None,
                     }
                 )
         solvated = rescore_poses(
