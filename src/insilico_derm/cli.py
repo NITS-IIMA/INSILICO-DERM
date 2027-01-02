@@ -678,6 +678,135 @@ benchmark_app = typer.Typer(
 )
 app.add_typer(benchmark_app, name="benchmark")
 
+funnel_app = typer.Typer(
+    no_args_is_help=True,
+    help=(
+        "The three-stage funnel: export species for a tool that cannot be called from here, "
+        "import what it returned, and report how far each row got."
+    ),
+)
+app.add_typer(funnel_app, name="funnel")
+
+
+@funnel_app.command("export")
+def funnel_export(
+    ligands: Path = typer.Option(..., "--ligands", "-l", help="The ligand CSV to export."),
+    out: Path = typer.Option(..., "--out", "-o", help="Where to write the export file."),
+    target: str = typer.Option(
+        "generic", "--target",
+        help=(
+            "Which tool the export is for: generic | toxtree | opera | vega | qsar_toolbox | "
+            "derek. Each gets the columns that tool looks a structure up by."
+        ),
+    ),
+    note: str = typer.Option("", "--note", help="A line recorded in the manifest."),
+) -> None:
+    """Write this run's species in the shape an external tool expects, plus a manifest."""
+    from insilico_derm.chem.io import load_ligands
+    from insilico_derm.funnel import FunnelError, export_species
+
+    loaded = load_ligands(ligands)
+    species = {
+        lig.name: {
+            "smiles": lig.smiles,
+            "cas": str(getattr(lig, "cas", "") or ""),
+            "entity_class": str(getattr(lig, "entity_type", "") or ""),
+        }
+        for lig in loaded
+    }
+    try:
+        path, manifest = export_species(
+            species, out, target=target, note=note,
+        )
+    except FunnelError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Exported {len(species)} species for {target}")
+    typer.echo(f"  file     : {path}")
+    typer.echo(f"  manifest : {manifest}")
+    typer.echo(
+        "\nA field this run does not have is written empty rather than guessed: an invented "
+        "CAS number returns somebody else's toxicology."
+    )
+
+
+@funnel_app.command("import")
+def funnel_import(
+    path: Path = typer.Option(..., "--file", "-f", help="The file the tool returned."),
+    source: str = typer.Option(
+        ..., "--source",
+        help="Which tool produced it: opera | vega | generic | toxtree | derek_nexus | "
+             "sarah_nexus | oecd_qsar_toolbox.",
+    ),
+    out: Optional[Path] = typer.Option(
+        None, "--out", "-o", help="Write the normalised table here as CSV."
+    ),
+) -> None:
+    """Read an external tool's output through that tool's own reader."""
+    from insilico_derm.funnel import FunnelError, import_results
+
+    try:
+        frame = import_results(path, source=source)
+    except FunnelError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    typer.echo(f"Imported {len(frame)} rows from {source}")
+    if not frame.empty and "ad_flag" in frame.columns:
+        counts = frame["ad_flag"].value_counts().to_dict()
+        typer.echo(f"  applicability domain: {counts}")
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        frame.to_csv(out, index=False)
+        typer.echo(f"  written: {out}")
+
+
+@funnel_app.command("report")
+def funnel_report(
+    run: Path = typer.Option(
+        ..., "--run", "-r", help="A finished run directory, or its tables/ directory."
+    ),
+    minimum_confirmation: str = typer.Option(
+        "STAGE2_CONFIRMED", "--minimum-confirmation",
+        help="TRIAGE_ONLY | STAGE2_CONFIRMED | STAGE3_CONFIRMED | MEASURED.",
+    ),
+    claim: str = typer.Option(
+        "binds and modulates this target", "--claim",
+        help="The claim each ingredient-target row is tested against.",
+    ),
+    write: bool = typer.Option(
+        True, "--write/--no-write", help="Write the funnel tables beside the run's own."
+    ),
+) -> None:
+    """Derive the confirmation axis, claim gate, matrix and calibration summary from a run."""
+    from insilico_derm.funnel import FunnelError, build_funnel, read_tables, write_tables
+
+    try:
+        tables = read_tables(run)
+        funnel_tables, notes = build_funnel(
+            tables, claim=claim, minimum_confirmation=minimum_confirmation,
+        )
+    except FunnelError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+    typer.echo("")
+    for name, frame in funnel_tables.items():
+        typer.echo(f"  - {name:28s} {len(frame):4d} rows x {len(frame.columns):3d} cols")
+    if "funnel_summary" in funnel_tables:
+        typer.echo("")
+        for row in funnel_tables["funnel_summary"].itertuples():
+            typer.echo(
+                f"  {row.confirmation_level:18s} {row.rows:5d} rows "
+                f"({row.percent_of_rows:5.1f}%)"
+            )
+    if notes:
+        typer.echo("")
+        for note in notes:
+            typer.echo(f"  ! {note}")
+    if write:
+        written = write_tables(funnel_tables, run)
+        typer.echo("")
+        typer.echo(f"Wrote {len(written)} table(s) into {run}")
+
 
 @prep_ion_app.command("run")
 def prep_ion_run(

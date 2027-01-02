@@ -161,6 +161,13 @@ safety_bridge:                       # external QSAR, Toxtree and the OECD QSAR 
   toolbox_fixture_dir: null          # one JSON file per route
   toolbox_route: search_smiles
 
+funnel:                              # the three-stage funnel, confirmation axis and claim gate
+  enabled: true                      # reads the tables the stages wrote; recomputes nothing
+  claim: binds and modulates this target
+  minimum_confirmation: STAGE2_CONFIRMED   # TRIAGE_ONLY|STAGE2_CONFIRMED|STAGE3_CONFIRMED|MEASURED
+  agreement_kcal_mol: 2.0            # how close a second scoring function counts as agreeing
+  annotate_master_summary: true      # left-join the confirmation axis into the master summary
+
 surface_film:
   enabled: false
   mw_kda_distribution:

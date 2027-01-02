@@ -370,6 +370,29 @@ class SafetyBridgeConfig(_Base):
     toolbox_route: str = "search_smiles"
 
 
+class FunnelConfig(_Base):
+    """The three-stage funnel, the confirmation axis and the claim-promotion gate.
+
+    The funnel recomputes nothing. It reads the tables the stages wrote and records how far each
+    row got and what that permits, which is the part a reviewer needs and no individual stage
+    can supply.
+    """
+
+    enabled: bool = True
+    #: The claim each ingredient-target row is tested against. One sentence, in the wording
+    #: somebody would actually put on a product, because that is what the gate is deciding.
+    claim: str = "binds and modulates this target"
+    #: The confirmation level a claim needs. Stage 2 by default: Stage 3 depends on external
+    #: tools most users will not have, and a gate nobody can pass teaches nothing.
+    minimum_confirmation: Literal[
+        "TRIAGE_ONLY", "STAGE2_CONFIRMED", "STAGE3_CONFIRMED", "MEASURED"
+    ] = "STAGE2_CONFIRMED"
+    #: How close a second scoring function has to come, in kcal/mol, to count as agreeing.
+    agreement_kcal_mol: float = Field(default=2.0, gt=0)
+    #: Join the confirmation axis into the master summary as its own columns.
+    annotate_master_summary: bool = True
+
+
 class ChiSquareConfig(_Base):
     """Contingency and goodness-of-fit testing over the run's categorical outputs."""
 
@@ -428,6 +451,7 @@ class RunConfig(_Base):
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     dossiers: DossierConfig = Field(default_factory=DossierConfig)
     safety_bridge: SafetyBridgeConfig = Field(default_factory=SafetyBridgeConfig)
+    funnel: FunnelConfig = Field(default_factory=FunnelConfig)
     surface_film: SurfaceFilmConfig = Field(default_factory=SurfaceFilmConfig)
     seepage: SeepageConfig = Field(default_factory=SeepageConfig)
     stats: StatsConfig = Field(default_factory=StatsConfig)

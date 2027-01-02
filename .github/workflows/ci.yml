@@ -97,6 +97,8 @@ jobs:
         run: pytest -q tests/test_stage2_contracts.py
       - name: The safety bridge normalises every external tool into one shape
         run: pytest -q tests/test_safety_bridge_contracts.py
+      - name: The funnel withholds what the evidence does not support
+        run: pytest -q tests/test_funnel_contracts.py
       - name: Doctor reports the backend as usable rather than guessing
         run: insilico-derm prep-ion doctor
 
@@ -132,6 +134,8 @@ jobs:
               "interaction_fingerprints", "admet_scorecard", "skin_penetration",
               "marker_predictions", "safety_scorecard",
               "dermo_cosmetic_master_summary", "statistical_comparisons",
+              "confirmation_levels", "claim_gate", "claim_gate_rules",
+              "funnel_matrix", "cross_stage_calibration",
           ]
           required_figures = [
               "ranked_affinity", "score_distributions", "skin_penetration_map",
@@ -152,6 +156,19 @@ jobs:
           assert "OECD" in manifest["disclaimer"], "disclaimer missing from the manifest"
           text = (out / "report.md").read_text()
           assert "MOCK_DRY_RUN" in text, "mock provenance must be stated in the report"
+          import csv
+          with (out / "tables" / "dermo_cosmetic_master_summary.csv").open() as handle:
+              header = next(csv.reader(handle))
+          assert "confirmation_level" in header, (
+              "the confirmation axis must be joined into the master summary"
+          )
+          with (out / "tables" / "claim_gate.csv").open() as handle:
+              gate = list(csv.DictReader(handle))
+          assert gate, "the claim gate wrote no rows"
+          assert any(row["blocking_rules"] != "none" for row in gate), (
+              "a mock-engine run must have claims the gate blocks; a gate that promotes "
+              "everything here has stopped working"
+          )
           print("report bundle complete:",
                 len(list((out / 'tables').glob('*.csv'))), "tables,",
                 len(list((out / 'figures').glob('*.png'))), "figures")

@@ -1,0 +1,135 @@
+# The full three-stage funnel: every confirmation step this package can take, switched on.
+#
+# This is the configuration to run when the question is not "which of these ingredients looks
+# interesting" but "which of these claims does my evidence actually support". It is the slowest
+# and most dependency-hungry profile here, and most of what it adds is refusal: stages that
+# decline, rows that stay TRIAGE_ONLY, and claims the gate blocks with a named rule.
+#
+# What the three stages are
+# -------------------------
+#   Stage 1  Dock, and rank. One empirical scoring function. Fast, and wrong often enough that
+#            nothing here may rest on it alone - every row it produces starts at TRIAGE_ONLY.
+#   Stage 2  Ask a second, independent question about the same geometry: does another scoring
+#            function agree, is the pose a molecule that could exist, does a network trained on
+#            observed complexes recognise it, and what does the interaction look like with
+#            solvent. Agreement plus a plausible geometry promotes a row to STAGE2_CONFIRMED.
+#   Stage 3  Ask a tool with its own training data, from inside its applicability domain.
+#            External QSAR, Toxtree's Cramer and Kroes trees, the OECD QSAR Toolbox. That is
+#            STAGE3_CONFIRMED, and it is the strongest level reachable without a measurement.
+#
+# MEASURED sits above all three and cannot be reached by computing anything. It comes from the
+# calibration tables, and `cross_stage_calibration.csv` says which models got there.
+#
+# Prerequisites
+# -------------
+# Stage 1 and Stage 2's rescoring and pose checks need only what `install-deps` fetches plus
+# `pip install 'insilico-derm[all]'`. Everything else is opt-in and this package installs none
+# of it:
+#
+#   gnina      a GitHub release binary or container image; set stage2.gnina_binary
+#   OpenMM     pip install 'insilico-derm[solvation]' (Python 3.12+); an arbitrary ligand also
+#              needs conda install -c conda-forge openmmforcefields
+#   OPERA      a compiled-MATLAB standalone; run it yourself, point safety_bridge.qsar_exports
+#              at its prediction file
+#   VEGA       a Java application, free to use but not open source; same arrangement
+#   Toxtree    a jar from toxtree.sourceforge.net plus a JRE; set safety_bridge.toxtree_jar
+#   Toolbox    the OECD QSAR Toolbox WebSuite, open on this machine; set toolbox_port
+#
+# A stage whose tool is missing reports why it did not run. It does not fail the run and it does
+# not quietly produce a number. `funnel_matrix.csv` shows not_run against withheld against
+# no_output, and the difference between those three is the point of the table.
+#
+# Start from the real-engine config and override. Run as:
+#
+#     insilico-derm pipeline -c configs/v0_3_0_funnel.yaml -l ingredients.csv -r receptors/ \
+#       --out reports/funnel-run
+
+run:
+  name: v0.3.0 full funnel
+  seed: 20260101
+
+prep_ion:
+  enabled: true
+  # Keep the submitted ionisation state. Anything else silently re-protonates the input and two
+  # charge states of the same acid come out byte-identical.
+  charge_mode: preserve_input
+  writer: meeko
+  collapse_policy: fail
+
+docking:
+  engine: vina
+  exhaustiveness: 16
+  num_modes: 9
+  cpu: 4
+
+stage2:
+  enabled: true
+  max_poses_per_target: 3
+  retain_pose_files: true
+  # Vinardo costs nothing extra: it is a different empirical function reachable through
+  # --scoring on the Vina binary already installed. ad4 is deliberately absent - it scores
+  # against AutoGrid maps, not a receptor, and Vina refuses a receptor with it.
+  rescoring_functions: [vinardo]
+  disagreement_kcal_mol: 2.0
+  pose_checks: true
+  pose_check_config: dock
+  # Set gnina_binary to a real path to turn CNN pose scoring on. Left null, Stage 2 still runs
+  # its other two checks and says in the report that this one did not.
+  gnina: false
+  gnina_binary: null
+
+solvation:
+  # Needs the solvation extra. Reported beside the raw docking score, never instead of it.
+  backend: openmm_gbsa
+  solvent_model: obc2
+  minimise_pose: true
+  max_poses_per_target: 1
+
+safety_bridge:
+  enabled: true
+  # Fill these in with your own exports. Every path here is something you ran, under that
+  # tool's own terms; nothing in this package calls or downloads any of them.
+  qsar_exports: {}
+  opera_endpoints: []
+  require_in_domain: true
+  toxtree_jar: null
+  toxtree_modules: [cramer, kroes_ttc]
+  toolbox_port: null
+
+benchmark:
+  # The thing Stage 2 confidence ultimately rests on: can this grid box and this engine put a
+  # deposited ligand back where it was? Withheld per target where there is no co-crystal pose.
+  redock: true
+  enrichment: false                  # needs a real decoy library; see --decoys
+
+skin_pharma:
+  enabled: true
+
+safety:
+  enabled: true
+
+surface_film:
+  # The one stage that applies to the polymer as supplied, because film formation is a bulk
+  # colloidal property. It supports no receptor claim and G6 in the gate enforces that.
+  enabled: true
+
+seepage:
+  enabled: true
+
+funnel:
+  enabled: true
+  claim: binds and modulates this target
+  # Raised from the shipped default. With Stage 3 tools configured, requiring only Stage 2
+  # would promote claims that an external tool has not been asked about.
+  minimum_confirmation: STAGE3_CONFIRMED
+  agreement_kcal_mol: 2.0
+  annotate_master_summary: true
+
+stats:
+  chi_square:
+    enabled: true
+    exact_fallback: true             # Fisher / Freeman-Halton when Cochran's rule fails
+
+reports:
+  formats: [markdown, html]
+  single_document: true
