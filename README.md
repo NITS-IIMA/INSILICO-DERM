@@ -96,6 +96,12 @@ insilico-derm/
 │   │   ├── qsar.py                 # OPERA / VEGA imports, normalised with AD flag + reliability
 │   │   ├── toxtree.py              # Cramer class and Kroes TTC, run rather than reimplemented
 │   │   └── toolbox_api.py          # thin client for a local OECD QSAR Toolbox Web API
+│   ├── funnel/
+│   │   ├── confirmation.py         # the confirmation axis, kept separate from provenance
+│   │   ├── gate.py                 # the claim gate: rules G1-G7, every one evaluated
+│   │   ├── matrix.py               # reached / withheld / not_run / no_output per species x stage
+│   │   ├── calibration.py          # one cross-stage table of what was fitted against measurement
+│   │   └── orchestrator.py         # export for an external tool, import its answer, report
 │   ├── skin_pharma/
 │   │   ├── penetration.py          # Potts-Guy log Kp, J_ss, lag time, compartment tiers
 │   │   ├── targets.py              # the curated skin target panel
@@ -373,6 +379,17 @@ insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
 # Everything at once, with the charge state preserved and both polymer stages on:
 insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
   --charge-mode preserve_input --film --seepage --out reports/full-run
+
+# The full three-stage funnel, every confirmation stage switched on:
+insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/v0_3_0_funnel.yaml \
+  --out reports/funnel-run
+
+# Hand a run's species to a tool that cannot be called from here, and read its answer back:
+insilico-derm funnel export -l ligands.csv --target opera -o exports/for_opera.csv
+insilico-derm funnel import -f opera_out.csv --source opera -o tables/qsar_predictions.csv
+
+# Derive the confirmation axis, the claim gate and the matrices from a finished run:
+insilico-derm funnel report -r reports/funnel-run/tables --minimum-confirmation STAGE3_CONFIRMED
 ```
 
 `examples/run_demo.sh` runs the whole thing and prints the schema it produced.
@@ -458,6 +475,12 @@ reports/demo-run/
 | `qsar_predictions` | Every imported external QSAR prediction with `qsar_source`, `qsar_model`, the value in the tool's own units, the applicability-domain flag and score, the reliability, and whether the two together let it support a claim. Out-of-domain rows are kept and flagged |
 | `toxtree_cramer` | Cramer class per structure with the threshold of toxicological concern beside it, the rule text Toxtree gave, and whether the class came from running the jar or from a labelled stand-in |
 | `qsar_toolbox_records` | OECD QSAR Toolbox categories, the analogues a read-across would rest on, the model call, and the domain answer kept as the sentence the Toolbox gave |
+| `confirmation_levels` | Per ingredient-target row: `TRIAGE_ONLY`, `STAGE2_CONFIRMED`, `STAGE3_CONFIRMED` or `MEASURED`, with the evidence that earned it and the blockers that held it back. A separate axis from `PROVENANCE_TAGS`, which stays about origin |
+| `funnel_summary` | How many rows reached each confirmation level, and what share of the run that is |
+| `funnel_matrix` | Per species × stage: `reached`, `withheld`, `not_run` or `no_output`, with the reason. A stage whose tool was never installed, one that declined, and one that ran and produced nothing are three different facts |
+| `provenance_matrix` | Which provenance tags each species actually carries, across every table the run wrote |
+| `claim_gate` / `claim_gate_rules` | Per candidate claim: whether it is promoted, and **every** rule that blocks it with the rule's text — not just the first one found, because fixing one of three will not promote it |
+| `cross_stage_calibration` | One row per calibratable model saying whether it was fitted against measured data, on how many paired observations, and against what. A model never calibrated gets a row too, marked `NOT_APPLICABLE` |
 | `surface_film_scorecard` | Charge density (meq/g), amine protonated fraction, SC adsorption index, film continuity index, occlusivity tier, TEWL hypothesis band, PDI and co-formulation risk flags |
 | `seepage_depth_profile` | log Kp, J_ss, lag time, percent of dose in each of the five compartments, seepage index, systemic clearance flag, mass-balance error, and the exclusion reason where the species is out of domain |
 | `chi2_tests` | Per association: the contingency shape, n, the test that was used **and why**, statistic, dof, raw and FDR-adjusted p, effect size with its metric named, odds ratio with 95 % CI, minimum expected count and the fraction of cells below 5 |
@@ -787,6 +810,12 @@ alert from this package is a screening proxy and is tagged `IN_SILICO_ALERT` pre
 never mistaken for one. For both, this package imports rather than reimplements: reimplementing
 them would produce something that resembles the accepted answer without being it, which is worse
 than not having it. `insilico-derm prep-ion doctor` prints exactly which path is available here.
+
+[`docs/open_source_vs_commercial.md`](docs/open_source_vs_commercial.md) sets this out stage by
+stage: where the open-source path is at parity (pose geometry, orthogonal rescoring, plausibility
+checks), where it is weaker (scoring functions, and free energy by a wide margin), and what a
+licence buys that is not software at all — a validation dossier, somebody to answer for a
+prediction, and a vocabulary an assessor already recognises. Read it before a claim, not after.
 
 Network access happens in exactly three places, all of them explicit and user-initiated:
 `install-deps` (PyPI and the AutoDock Vina release page), `fetch-receptors` (RCSB PDB, including

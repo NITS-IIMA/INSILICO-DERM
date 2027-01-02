@@ -3,9 +3,56 @@
 All notable changes to `insilico-derm` are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.0] — 2027-01-02
+
+This release adds no new prediction. It adds the accounting that says which of the existing
+predictions a claim is allowed to rest on, and it mostly works by refusing.
 
 ### Added
+
+- **The confirmation axis (`tables/confirmation_levels.csv`).** Every ingredient-target row now
+  carries a `confirmation_level` of `TRIAGE_ONLY`, `STAGE2_CONFIRMED`, `STAGE3_CONFIRMED` or
+  `MEASURED`, alongside the evidence that earned it and the blockers that held it back. This is a
+  **separate axis from `PROVENANCE_TAGS`**, which stays about origin only. A docked row needs to
+  say both "this came from Vina" and "nothing has confirmed it", and one tag per row cannot say
+  both; conflating them is how a triage number acquires the authority of a measurement.
+  - `STAGE2_CONFIRMED` requires *both* a second scoring function agreeing within
+    `funnel.agreement_kcal_mol` *and* a pose PoseBusters accepts. Agreement on an impossible
+    geometry is two functions making the same mistake.
+  - `STAGE3_CONFIRMED` is keyed by **ligand, not by pair**: a QSAR prediction is about a structure,
+    not about a receptor, so it cannot confirm one target and not another.
+  - `MEASURED` is unreachable by computing anything, and it is also endpoint-specific: it needs
+    a measured affinity **for that pair**. A measured marker ELISA, TEWL reading or Franz-cell
+    flux is recorded in the evidence column as a cross-reference and deliberately does not raise
+    the level, because it measures what the ingredient does rather than whether it binds this
+    receptor. On the demo run that distinction is the difference between 0 rows at `MEASURED`
+    and 37.5 % of them.
+- **The claim gate (`tables/claim_gate.csv`, `tables/claim_gate_rules.csv`).** Seven rules, G1 to
+  G7, each with its requirement written out, evaluated against every row — and every rule is
+  evaluated, not short-circuited, so the table names *all* the reasons a claim is blocked rather
+  than the first one found. G6 is the one that matters most here: a polymer or a polyelectrolyte
+  salt supports no receptor claim at all, whatever any component of it scored. G7 is a standing
+  condition stated once, not a per-row verdict.
+- **The funnel matrix (`tables/funnel_matrix.csv`) and the provenance matrix.** Fourteen stages by
+  species, each cell one of `reached`, `withheld`, `not_run` or `no_output`. The difference between
+  those four is the point of the table: a stage whose tool was never installed, a stage that
+  declined because the species is out of its domain, and a stage that ran and produced nothing are
+  three different facts, and an empty cell tells you none of them.
+- **A unified cross-stage calibration table (`tables/cross_stage_calibration.csv`).** One row per
+  calibratable model — marker prediction, surface film, seepage — saying whether it was fitted
+  against measured data, on how many paired observations, and against what. **A model that has
+  never been calibrated gets a row too**, marked `NOT_APPLICABLE`: omitting it reads as though the
+  question was never asked. The table never pools fits across stages and never ranks them; the
+  models predict different quantities against different references, so a combined R² would be a
+  number with no referent.
+- **`insilico-derm funnel export | import | report`.** `export` writes this run's species in the
+  shape an external tool looks a structure up by, plus a manifest, leaving a field this run does
+  not have empty rather than guessing it — an invented CAS number returns somebody else's
+  toxicology. `import` reads a tool's output back through that tool's own reader. `report` derives
+  the whole funnel from a finished run directory without redocking anything.
+- **`configs/v0_3_0_funnel.yaml`**, the full-funnel profile with every confirmation stage switched
+  on, and **`docs/open_source_vs_commercial.md`**, which sets out stage by stage what this bundle
+  genuinely replaces, what it replaces only in form, and what a licence buys that is not software.
 
 - **Stage 2: a second opinion about the poses Stage 1 liked.** A docking score ranks poses with one
   empirical function and nothing else. Stage 2 asks three further questions about the same geometry

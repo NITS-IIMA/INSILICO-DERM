@@ -28,6 +28,15 @@ SAFETY_SCORECARD_COLUMNS: tuple[str, ...] = (
 )
 
 CAVEATS: dict[str, str] = {
+    "funnel": (
+        "**The funnel recomputes nothing; it records how far each row got.** `provenance` says "
+        "where a number came from and `confirmation_level` says what has since checked it, on "
+        "a separate axis, because a triaged docking row has to state both at once. A claim the "
+        "gate blocked is a statement this run's evidence does not reach, not a finding against "
+        "the ingredient; the rule that blocked it is named in `claim_gate.csv` so the rule "
+        "can be argued with rather than the verdict. Promotion means no rule objected to the "
+        "wording, never that the claim is established."
+    ),
     "in_silico": (
         "**In silico scores are hypotheses, not measurements.** Docking free energies carry "
         "roughly 1.5-2.5 kcal/mol of error, which is a 10-70x uncertainty on Ki. Ranking is "

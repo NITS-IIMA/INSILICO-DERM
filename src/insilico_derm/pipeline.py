@@ -1095,6 +1095,65 @@ def run_pipeline(
                         f"{', '.join(sorted(r.name for r in exact))}."
                     )
 
+    # --- the funnel: how far each row got, and what that permits ---------------------
+    # Last, because it reads what every stage wrote and recomputes none of it. The confirmation
+    # axis is kept off `provenance` on purpose: a triaged docking row has to say both where its
+    # number came from and that nothing has confirmed it, and one tag per row cannot.
+    if cfg.funnel.enabled:
+        from insilico_derm.funnel import build_funnel, join_confirmation
+        from insilico_derm.funnel.confirmation import classify_confirmation
+
+        enabled_stages = [
+            stage for stage, enabled in (
+                ("speciation", cfg.prep_ion.enabled),
+                ("docking", campaign is not None),
+                ("stage2_rescoring", cfg.stage2.enabled and bool(
+                    cfg.stage2.rescoring_functions
+                )),
+                ("stage2_pose_checks", cfg.stage2.enabled and cfg.stage2.pose_checks),
+                ("stage2_cnn", cfg.stage2.enabled and cfg.stage2.gnina),
+                ("solvated_rescoring", cfg.solvation.backend != "none"),
+                ("penetration", cfg.skin_pharma.enabled),
+                ("markers", cfg.skin_pharma.enabled),
+                ("safety_alerts", cfg.safety.enabled),
+                ("qsar_import", bool(cfg.safety_bridge.qsar_exports)),
+                ("toxtree", cfg.safety_bridge.toxtree_jar is not None
+                 or cfg.safety_bridge.toxtree_fixture_dir is not None),
+                ("qsar_toolbox", cfg.safety_bridge.toolbox_port is not None
+                 or cfg.safety_bridge.toolbox_fixture_dir is not None),
+                ("surface_film", cfg.surface_film.enabled),
+                ("seepage", cfg.seepage.enabled),
+            ) if enabled
+        ]
+        funnel_tables, funnel_notes = build_funnel(
+            tables,
+            species=ligands.names,
+            enabled_stages=enabled_stages,
+            claim=cfg.funnel.claim,
+            minimum_confirmation=cfg.funnel.minimum_confirmation,
+            agreement_kcal_mol=cfg.funnel.agreement_kcal_mol,
+        )
+        tables.update(funnel_tables)
+        run_warnings.extend(funnel_notes)
+
+        if cfg.funnel.annotate_master_summary:
+            summary = tables.get("dermo_cosmetic_master_summary", pd.DataFrame())
+            if not summary.empty:
+                confirmations = classify_confirmation(
+                    docking=tables.get("docking_affinity_matrix", pd.DataFrame()),
+                    orthogonal=tables.get("orthogonal_rescoring"),
+                    plausibility=tables.get("pose_plausibility"),
+                    qsar=tables.get("qsar_predictions"),
+                    dossiers=tables.get("external_dossiers"),
+                    agreement_kcal_mol=cfg.funnel.agreement_kcal_mol,
+                )
+                # Left join: a summary row with no confirmation record still belongs in the
+                # summary, and is labelled TRIAGE_ONLY rather than left blank - a blank in this
+                # column is the one thing a reader would most readily misread as "fine".
+                tables["dermo_cosmetic_master_summary"] = join_confirmation(
+                    summary, confirmations
+                )
+
     if run_warnings:
         tables["run_warnings"] = pd.DataFrame(
             {"warning": run_warnings, "provenance": "NOT_APPLICABLE"}
