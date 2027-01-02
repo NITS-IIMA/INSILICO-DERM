@@ -329,6 +329,47 @@ class DossierConfig(_Base):
         }
 
 
+class SafetyBridgeConfig(_Base):
+    """External QSAR, Toxtree and OECD QSAR Toolbox, all imported or run, never reimplemented.
+
+    Everything here is off unless a path or a port is given. None of the three tools is a
+    dependency of this package and none is fetched: OPERA is a compiled-MATLAB standalone, VEGA
+    is free to use but not open source, Toxtree is a Java jar, and the Toolbox Web API only
+    answers while the Toolbox WebSuite is open on the same machine.
+    """
+
+    enabled: bool = True
+    #: ``source: path`` for an export to import, keyed by one of ``opera``, ``vega`` or
+    #: ``generic``. ``generic`` reads a table already in this package's shape.
+    qsar_exports: dict[str, Path] = Field(default_factory=dict)
+    #: Restrict the OPERA import to these endpoints, by their column prefix (``LogP``,
+    #: ``LD50``). Empty imports every endpoint the file carries.
+    opera_endpoints: list[str] = Field(default_factory=list)
+    #: Treat a prediction as able to support a claim only when the tool placed the structure in
+    #: domain. Turning this off does not change a single imported value, only the gate.
+    require_in_domain: bool = True
+
+    #: Path to the Toxtree jar. Without it the Cramer stage reports why it did not run.
+    toxtree_jar: Path | None = None
+    #: A directory of stand-in Toxtree output, for exercising the path with no jar and no JRE.
+    toxtree_fixture_dir: Path | None = None
+    toxtree_modules: list[Literal["cramer", "cramer_revised", "kroes_ttc"]] = Field(
+        default_factory=lambda: cast(
+            "list[Literal['cramer', 'cramer_revised', 'kroes_ttc']]", ["cramer"]
+        )
+    )
+
+    #: Host and port of a local QSAR Toolbox Web API. The port is assigned by the Toolbox
+    #: WebSuite at run time, so there is no default worth guessing.
+    toolbox_host: str = "127.0.0.1"
+    toolbox_port: int | None = None
+    #: Override any route template; see ``safety_bridge.toolbox_api.DEFAULT_ROUTES``, of which
+    #: only ``version`` is a documented path.
+    toolbox_routes: dict[str, str] = Field(default_factory=dict)
+    toolbox_fixture_dir: Path | None = None
+    toolbox_route: str = "search_smiles"
+
+
 class ChiSquareConfig(_Base):
     """Contingency and goodness-of-fit testing over the run's categorical outputs."""
 
@@ -386,6 +427,7 @@ class RunConfig(_Base):
     skin_pharma: SkinPharmaConfig = Field(default_factory=SkinPharmaConfig)
     safety: SafetyConfig = Field(default_factory=SafetyConfig)
     dossiers: DossierConfig = Field(default_factory=DossierConfig)
+    safety_bridge: SafetyBridgeConfig = Field(default_factory=SafetyBridgeConfig)
     surface_film: SurfaceFilmConfig = Field(default_factory=SurfaceFilmConfig)
     seepage: SeepageConfig = Field(default_factory=SeepageConfig)
     stats: StatsConfig = Field(default_factory=StatsConfig)

@@ -1,0 +1,13 @@
+[
+  {
+    "ChemId": "SYNTHETIC-0001",
+    "Names": ["synthetic stand-in record, not a Toolbox response"],
+    "Endpoint": "Skin sensitisation",
+    "ModelName": "synthetic stand-in profiler",
+    "Value": "Sensitiser",
+    "ApplicabilityDomain": "in the structural domain; outside the parametric range",
+    "Category": "Michael acceptors (synthetic stand-in category)",
+    "Analogues": "stand-in analogue A; stand-in analogue B",
+    "UnmappedField": "kept in extra so a renamed field is visible rather than blank"
+  }
+]

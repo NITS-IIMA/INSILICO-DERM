@@ -1,0 +1,5 @@
+Compound,SMILES,Model,Prediction,Applicability Domain Index,Assessment
+cinnamaldehyde,O=CC=Cc1ccccc1,Skin Sensitization model (CAESAR),Sensitizer,0.912,EXPERIMENTAL value found in the training set of the model. good reliability
+eugenol,COc1cc(CC=C)ccc1O,Skin Sensitization model (CAESAR),Sensitizer,0.801,Predicted substance is into the Applicability Domain of the model. moderate reliability
+glycerin,OCC(O)CO,Skin Sensitization model (CAESAR),NON-Sensitizer,0.655,Predicted substance could be out of the Applicability Domain of the model. low reliability
+chitosan repeat unit,NA,Mutagenicity model (CAESAR),NON-Mutagenic,0.331,

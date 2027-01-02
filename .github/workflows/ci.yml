@@ -95,6 +95,8 @@ jobs:
         run: pytest -q tests/test_phase0_contracts.py
       - name: Stage 2 hands its retained poses to the solvated stage
         run: pytest -q tests/test_stage2_contracts.py
+      - name: The safety bridge normalises every external tool into one shape
+        run: pytest -q tests/test_safety_bridge_contracts.py
       - name: Doctor reports the backend as usable rather than guessing
         run: insilico-derm prep-ion doctor
 

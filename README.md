@@ -92,6 +92,10 @@ insilico-derm/
 │   │   └── runner.py               # ligand x target campaign orchestration
 │   ├── ml/                         # features, scaffold splits + leakage report, ensemble rescore
 │   ├── admet/                      # offline rule-based ADME/T + third-party import adapters
+│   ├── safety_bridge/
+│   │   ├── qsar.py                 # OPERA / VEGA imports, normalised with AD flag + reliability
+│   │   ├── toxtree.py              # Cramer class and Kroes TTC, run rather than reimplemented
+│   │   └── toolbox_api.py          # thin client for a local OECD QSAR Toolbox Web API
 │   ├── skin_pharma/
 │   │   ├── penetration.py          # Potts-Guy log Kp, J_ss, lag time, compartment tiers
 │   │   ├── targets.py              # the curated skin target panel
@@ -361,6 +365,11 @@ insilico-derm benchmark enrichment --actives actives.csv --decoys library.csv -r
 insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
   --stage2 --rescoring vinardo --out reports/stage2-run
 
+# Bring in external QSAR, Toxtree and the QSAR Toolbox (all off unless a path or port is given):
+insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
+  --qsar opera=opera_out.csv,vega=vega_batch.csv \
+  --toxtree-jar ~/tools/Toxtree-3.1.0.1851.jar --out reports/bridged-run
+
 # Everything at once, with the charge state preserved and both polymer stages on:
 insilico-derm pipeline -l ligands.csv -r receptors/ -c configs/vina.yaml \
   --charge-mode preserve_input --film --seepage --out reports/full-run
@@ -446,6 +455,9 @@ reports/demo-run/
 | `redock_benchmark` | Per target: the deposited ligand recovered, symmetry-aware RMSD of the top-scored and best pose, and a plain-language verdict — or the reason the target was skipped |
 | `enrichment_benchmark` | AUROC, BEDROC (α = 20), EF@1/5/10 %, active and decoy counts, and the withholding reason where the set was too small to report |
 | `external_dossiers` / `dossier_reconciliation` | Imported Derek, Sarah and QSAR Toolbox determinations, and where each agrees or disagrees with the local structural alert |
+| `qsar_predictions` | Every imported external QSAR prediction with `qsar_source`, `qsar_model`, the value in the tool's own units, the applicability-domain flag and score, the reliability, and whether the two together let it support a claim. Out-of-domain rows are kept and flagged |
+| `toxtree_cramer` | Cramer class per structure with the threshold of toxicological concern beside it, the rule text Toxtree gave, and whether the class came from running the jar or from a labelled stand-in |
+| `qsar_toolbox_records` | OECD QSAR Toolbox categories, the analogues a read-across would rest on, the model call, and the domain answer kept as the sentence the Toolbox gave |
 | `surface_film_scorecard` | Charge density (meq/g), amine protonated fraction, SC adsorption index, film continuity index, occlusivity tier, TEWL hypothesis band, PDI and co-formulation risk flags |
 | `seepage_depth_profile` | log Kp, J_ss, lag time, percent of dose in each of the five compartments, seepage index, systemic clearance flag, mass-balance error, and the exclusion reason where the species is out of domain |
 | `chi2_tests` | Per association: the contingency shape, n, the test that was used **and why**, statistic, dof, raw and FDR-adjusted p, effect size with its metric named, odds ratio with 95 % CI, minimum expected count and the fraction of cells below 5 |
@@ -754,14 +766,18 @@ real compound library: generating them would measure the generator.
 | **Schrödinger Epik / LigPrep** | Commercial (site licence) | **Not wrapped and not required.** Run them yourself and import the output with `prep_ion.adapters.import_epik_states`, which reads `r_epik_State_Penalty` and converts penalties to Boltzmann populations. Without a licence the built-in Henderson-Hasselbalch triage is used and the report says so. |
 | **Molecular Discovery MoKa** | Commercial (site licence) | Same arrangement, via `import_moka_states`. |
 | **Lhasa Derek Nexus / Sarah Nexus** | Commercial (site licence) | **Never called.** Their determinations are what an ICH M7 assessment rests on and this package's SMARTS screen is not; import an export with `admet.dossiers.import_derek` / `import_sarah` and the reconciliation table reports where the two disagree, in both directions. |
-| **OECD QSAR Toolbox** | Free, registration required | Imported, not reimplemented: `admet.dossiers.import_qsar_toolbox` keeps the category and the analogues used for read-across, which carry more information than the endpoint call. |
+| **OPERA** | MIT / open data | **Importer only.** A compiled-MATLAB standalone needing the MATLAB Runtime, so it is run by the user and its prediction file imported by `safety_bridge.qsar.import_opera`, which reads `<E>_pred`, `AD_<E>`, `AD_index_<E>` and `Conf_index_<E>` as OPERA writes them. It has no skin-sensitisation endpoint. |
+| **VEGA / VEGAHUB** | Free to use, **not open source** | **Importer only.** A Java application; its batch export is read by `safety_bridge.qsar.import_vega`, which takes VEGA's own assessment wording rather than re-deriving a verdict from the applicability-domain index. |
+| **Toxtree** | GPL / open source | Run, not reimplemented, via `safety_bridge.toxtree`: `java -jar Toxtree-x.y.z.jar -n -i in.csv -o out.csv -m <plugin>`. Needs a JRE and the jar from https://toxtree.sourceforge.net/; nothing here downloads either. |
+| **OECD QSAR Toolbox** | Free, registration required | Imported, not reimplemented: `admet.dossiers.import_qsar_toolbox` keeps the category and the analogues used for read-across, which carry more information than the endpoint call. A local Web API can also be queried directly with `safety_bridge.toolbox_api`, which ships only `/about/toolbox/version` as a verified route and treats the rest as configurable templates. |
 
 ### Where the open-source boundary falls
 
 The open-source path is complete and is what runs by default: RDKit for cheminformatics, a curated
 SMARTS/pKa table through Henderson-Hasselbalch for speciation, Meeko for charge-preserving PDBQT,
 AutoDock Vina for docking and for Vinardo rescoring, PoseBusters for pose plausibility, optional
-OpenMM for solvated rescoring, scipy and statsmodels for the statistics. Nothing in that path needs a licence.
+OpenMM for solvated rescoring, Toxtree for the Cramer class and the TTC tiering, OPERA for
+physicochemical and acute-toxicity endpoints, scipy and statsmodels for the statistics. Nothing in that path needs a licence.
 
 The commercial tools do two things the open-source path cannot. Epik and MoKa predict pKa with
 trained models and report state penalties, where the built-in table is a triage rule over curated

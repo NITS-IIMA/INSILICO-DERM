@@ -424,6 +424,39 @@ def pipeline(
             "--stage2; results are marked as coming from a fixture."
         ),
     ),
+    qsar: Optional[str] = typer.Option(
+        None, "--qsar",
+        help=(
+            "Comma-separated 'source=path' QSAR exports to import, where source is opera, "
+            "vega or generic. Each prediction carries its applicability-domain flag and "
+            "reliability; out-of-domain rows are kept and flagged, never dropped."
+        ),
+    ),
+    toxtree_jar: Optional[Path] = typer.Option(
+        None, "--toxtree-jar",
+        help=(
+            "Path to the Toxtree jar, for the Cramer class and the threshold of "
+            "toxicological concern. Needs a Java runtime; nothing is downloaded."
+        ),
+    ),
+    toxtree_fixtures: Optional[Path] = typer.Option(
+        None, "--toxtree-fixtures",
+        help=(
+            "Directory of stand-in Toxtree output to read instead of running the jar. "
+            "Results are marked as coming from a fixture."
+        ),
+    ),
+    toolbox_port: Optional[int] = typer.Option(
+        None, "--toolbox-port",
+        help=(
+            "Port of a local OECD QSAR Toolbox Web API. The Toolbox WebSuite assigns it at "
+            "run time and binds to localhost, so there is no default."
+        ),
+    ),
+    toolbox_fixtures: Optional[Path] = typer.Option(
+        None, "--toolbox-fixtures",
+        help="Directory of stand-in QSAR Toolbox responses, one JSON file per route.",
+    ),
 ) -> None:
     """Run every stage and write the full report bundle."""
     from insilico_derm.pipeline import run_pipeline
@@ -453,6 +486,22 @@ def pipeline(
         cfg.stage2.gnina = True
     if stage2 or rescoring is not None or cfg.stage2.gnina:
         cfg.stage2.enabled = True
+    if qsar is not None:
+        for item in qsar.split(","):
+            source, _, path = item.partition("=")
+            if not path.strip():
+                raise typer.BadParameter(
+                    f"--qsar expects 'source=path' entries; got {item.strip()!r}"
+                )
+            cfg.safety_bridge.qsar_exports[source.strip().lower()] = Path(path.strip())
+    if toxtree_jar is not None:
+        cfg.safety_bridge.toxtree_jar = toxtree_jar
+    if toxtree_fixtures is not None:
+        cfg.safety_bridge.toxtree_fixture_dir = toxtree_fixtures
+    if toolbox_port is not None:
+        cfg.safety_bridge.toolbox_port = toolbox_port
+    if toolbox_fixtures is not None:
+        cfg.safety_bridge.toolbox_fixture_dir = toolbox_fixtures
     result = run_pipeline(
         cfg, ligand_source=ligands, receptor_dir=receptors,
         target_ids=_targets(targets), assay_csv=assays,

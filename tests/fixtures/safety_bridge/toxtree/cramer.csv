@@ -1,0 +1,6 @@
+Name,SMILES,Cramer rules
+niacinamide,c1cc(cnc1)C(=O)N,Low (Class I)
+cinnamaldehyde,O=CC=Cc1ccccc1,Class III (High)
+glycerin,OCC(O)CO,Low (Class I)
+quercetin,Oc1cc(O)c2c(c1)oc(-c1ccc(O)c(O)c1)c(O)c2=O,Intermediate (Class II)
+unplaceable,[Si](C)(C)(C)C,not a Cramer class

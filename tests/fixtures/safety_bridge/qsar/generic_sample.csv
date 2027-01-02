@@ -1,0 +1,4 @@
+ligand,model,endpoint,value,units,ad_flag,ad_score,reliability,reliability_note
+niacinamide,ADMET-AI,hERG,0.12,probability,in,0.88,good,synthetic stand-in
+glycerin,ADMET-AI,hERG,0.03,probability,in,0.94,good,synthetic stand-in
+polymer blend,ADMET-AI,hERG,0.51,probability,out,0.21,low,synthetic stand-in

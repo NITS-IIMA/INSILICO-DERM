@@ -80,6 +80,12 @@ reports = [
   "jinja2>=3.1",
   "pyarrow>=14.0",
 ]
+# The QSAR Toolbox Web API client. httpx alone: the Toolbox itself is a Windows desktop
+# application binding to localhost, so there is nothing else to install and nothing to reach
+# without it running. OPERA, VEGA and Toxtree are not here at all - a compiled-MATLAB
+# standalone, a closed-source Java tool and a Java jar respectively - and are imported or run
+# by path.
+qsar = ["httpx>=0.27"]
 quantum = []
 dev = [
   "pytest>=7.4",
@@ -93,7 +99,7 @@ dev = [
 # speciation backend and neither adapter was ever executed by a test. `solvation` stays out
 # because the OpenMM wheel is a several-hundred-megabyte download; a dedicated CI job installs
 # it instead, so the main matrix stays fast.
-all = ["insilico-derm[docking,ml,reports,speciation,dev]"]
+all = ["insilico-derm[docking,ml,reports,speciation,qsar,dev]"]
 
 [project.scripts]
 insilico-derm = "insilico_derm.cli:app_main"
