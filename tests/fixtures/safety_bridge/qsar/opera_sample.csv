@@ -1,0 +1,4 @@
+MoleculeID,CAS,DTXSID,LogP_pred,LogP_predRange,AD_LogP,AD_index_LogP,Conf_index_LogP,LD50_pred,LD50_predRange,AD_LD50,AD_index_LD50,Conf_index_LD50,GHS_pred,AD_GHS,AD_index_GHS,Conf_index_GHS
+niacinamide,98-92-0,DTXSID5020970,-0.37,[-0.52:-0.21],1,0.874,0.78,2.85,[2.60:3.10],1,0.91,0.83,5,1,0.88,0.80
+quercetin,117-39-5,DTXSID3021441,1.82,[1.40:2.20],1,0.812,0.65,3.45,[2.90:4.00],0,0.412,0.33,4,1,0.77,0.61
+chitosan repeat unit,NA,NA,NaN,NA,0,0.118,0.10,NaN,NA,0,0.09,0.10,NA,0,0.11,0.10

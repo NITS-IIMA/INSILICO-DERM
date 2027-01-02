@@ -147,6 +147,20 @@ dossiers:                            # exports from licensed expert systems, imp
   sarah_nexus: null
   oecd_qsar_toolbox: null
 
+safety_bridge:                       # external QSAR, Toxtree and the OECD QSAR Toolbox
+  enabled: true                      # nothing runs until a path or a port is given below
+  qsar_exports: {}                   # e.g. {opera: opera_out.csv, vega: vega_batch.csv}
+  opera_endpoints: []                # [] imports every endpoint the OPERA file carries
+  require_in_domain: true            # gates claims only; no row is dropped and no value changes
+  toxtree_jar: null                  # Toxtree is a Java jar; nothing here downloads one
+  toxtree_fixture_dir: null          # stand-in output, for exercising the path without a JRE
+  toxtree_modules: [cramer]          # cramer | cramer_revised | kroes_ttc
+  toolbox_host: 127.0.0.1            # the Toolbox Web API binds to localhost only
+  toolbox_port: null                 # assigned by the Toolbox WebSuite at run time
+  toolbox_routes: {}                 # override any unverified default route template
+  toolbox_fixture_dir: null          # one JSON file per route
+  toolbox_route: search_smiles
+
 surface_film:
   enabled: false
   mw_kda_distribution:

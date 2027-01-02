@@ -46,6 +46,54 @@ All notable changes to `insilico-derm` are documented here. This project adheres
 - **`stage2` configuration block and the `--stage2`, `--rescoring`, `--gnina-binary` and
   `--gnina-fixtures` options on `pipeline`.** Stage 2 is off by default; the latter three imply it.
 
+- **A safety bridge for external QSAR, Toxtree and the OECD QSAR Toolbox**
+  (`src/insilico_derm/safety_bridge/`). Three ways in, one shape out. None of the three tools is
+  reimplemented, none is a dependency and none is fetched; each has a clearly-labelled stand-in
+  mode so the parsing, gating and reporting path is exercised where the tool cannot run, which is
+  every CI job here.
+  - **A normalised QSAR importer (`tables/qsar_predictions.csv`).** OPERA, VEGA and anything
+    after them answer the same shape of question — for this structure and this endpoint, a value,
+    how far outside the training domain it sits, and how much the tool trusts its own answer — and
+    differ about names, units and scales. So there is one table and one tag, `QSAR_IMPORTED`, with
+    the tool in `qsar_source`, the model in `qsar_model`, and the verdicts in `ad_flag` and
+    `reliability`. A third tool adds rows, not a tag, and the applicability-domain gate is a test
+    on a column rather than a branch per vendor.
+  - **The OPERA reader discovers endpoints from the header**, so a file produced with a different
+    `-e` selection imports without a code change. The companion columns are read as OPERA writes
+    them — `<E>_pred`, `<E>_predRange`, `AD_<E>`, `AD_index_<E>`, `Conf_index_<E>`, verified
+    against `OPERA_Source_code/OPERA.m`. Categorical endpoints (GHS, EPA, CATMoS VT/NT, CERAPP,
+    CoMPARA, biodegradation) are kept as labels: GHS category 4 is a name spelled with a digit,
+    and read as a number it gets averaged and interpolated into a mean category of 4.5.
+  - **The VEGA reader reads VEGA's own words.** No ADI threshold is invented: the familiar
+    0.85 / 0.75 cutoffs are the VEGAHUB authors' general experience, published as varying by
+    endpoint with the model-specific values in each model's user guide, so re-deriving the verdict
+    here would sometimes contradict the tool's own. The domain verdict comes from the assessment
+    sentence rather than from the reliability word beside it, because "into the Applicability
+    Domain. moderate reliability" is in domain with a middling prediction, not an unknown domain.
+  - **Out-of-domain rows are kept and flagged, never dropped.** Both tools return a number for a
+    structure outside their domain; the number is the tool's honest extrapolation and the flag is
+    what says how to read it. A shorter table would read as though every species had been
+    assessed. This is what makes a polyelectrolyte's row the finding rather than a gap.
+  - **A Toxtree bridge for the Cramer class and the Kroes TTC tiering** (`tables/toxtree_cramer.csv`).
+    The decision tree is run, not rebuilt: a reimplementation would be a different tree with the
+    same name, agreeing most of the time and disagreeing silently on the hard structures, which
+    are the only ones worth asking about. The result column is found by content, because Toxtree
+    names it after the tree; an output with no class column is an error rather than a table of
+    blanks, since a blank class reads as "low concern" to anyone skimming. The class and its TTC
+    are reported side by side and deliberately not compared — that needs a systemic exposure
+    estimate this run does not produce.
+  - **A thin QSAR Toolbox Web API client** (`tables/qsar_toolbox_records.csv`), in place of a
+    dependency on `PyQSARToolbox`. Only `/about/toolbox/version` is a documented path and is
+    marked as the one verified route; the rest are configurable templates this package does not
+    assert, and `check_routes` reports which of them a given instance answers rather than letting
+    a 404 surface later as an empty result. The domain answer is kept as the sentence the Toolbox
+    gave: collapsing "in the structural domain; outside the parametric range" to `False` discards
+    the half that says what to do next. A field a Toolbox build renames is kept rather than
+    dropped, so the rename shows up in the table instead of as a blank column.
+- **`safety_bridge` configuration block, a `[qsar]` extra (`httpx` alone) and the `--qsar`,
+  `--toxtree-jar`, `--toxtree-fixtures`, `--toolbox-port` and `--toolbox-fixtures` options on
+  `pipeline`.** Nothing in the bridge reaches anything until a path or a port is given.
+
 ### Changed
 
 - **Implicit-solvent rescoring can now actually run from `pipeline`.** 0.2.1 corrected the backend

@@ -811,6 +811,95 @@ def run_pipeline(
                     tables["dossier_reconciliation"] = reconciliation
                     run_warnings.extend(dossier_warnings(reconciliation))
 
+        # --- the safety bridge: external QSAR, Toxtree, the QSAR Toolbox ------------
+        # Three ways in, one shape out. None of the three tools is reimplemented here and none
+        # is called without being configured. Every row carries which tool produced it, how
+        # far outside the training domain the structure sits and how much the tool trusts its
+        # own answer, so the applicability-domain gate is a test on a column rather than a
+        # branch per vendor.
+        if cfg.safety_bridge.enabled:
+            bridge = cfg.safety_bridge
+            # Out-of-domain species are why this exists. A polyelectrolyte sits outside every
+            # one of these models, and the row that says so is the finding.
+            smiles_by_name = {lig.name: lig.smiles for lig in ligands}
+
+            if bridge.qsar_exports:
+                from insilico_derm.safety_bridge.qsar import (
+                    import_opera,
+                    load_qsar,
+                    qsar_frame,
+                    qsar_warnings,
+                )
+
+                if bridge.opera_endpoints and "opera" in bridge.qsar_exports:
+                    predictions = [
+                        *import_opera(
+                            bridge.qsar_exports["opera"], models=bridge.opera_endpoints
+                        ),
+                        *load_qsar(
+                            {
+                                k: v for k, v in bridge.qsar_exports.items()
+                                if k.lower() != "opera"
+                            }
+                        ),
+                    ]
+                else:
+                    predictions = load_qsar(dict(bridge.qsar_exports))
+                if predictions:
+                    frame = qsar_frame(predictions)
+                    if bridge.require_in_domain:
+                        # The gate narrows what may support a claim; it removes no row and
+                        # changes no value, so the extrapolations stay visible beside it.
+                        frame["supports_claim"] = frame["usable_for_claim"]
+                    else:
+                        frame["supports_claim"] = frame["value"].notna()
+                    tables["qsar_predictions"] = frame
+                    run_warnings.extend(qsar_warnings(predictions))
+
+            if bridge.toxtree_jar is not None or bridge.toxtree_fixture_dir is not None:
+                from insilico_derm.safety_bridge.toxtree import (
+                    assess_with_toxtree,
+                    toxtree_frame,
+                    toxtree_warnings,
+                )
+
+                assessed = []
+                for module in bridge.toxtree_modules:
+                    assessed.extend(
+                        assess_with_toxtree(
+                            smiles_by_name,
+                            module=module,
+                            jar=bridge.toxtree_jar,
+                            fixture_dir=bridge.toxtree_fixture_dir,
+                            work_dir=out_dir / "work" / "toxtree",
+                        )
+                    )
+                if assessed:
+                    tables["toxtree_cramer"] = toxtree_frame(assessed)
+                    run_warnings.extend(toxtree_warnings(assessed))
+
+            if bridge.toolbox_port is not None or bridge.toolbox_fixture_dir is not None:
+                from insilico_derm.safety_bridge.toolbox_api import (
+                    ToolboxClient,
+                    query_toolbox,
+                    toolbox_frame,
+                    toolbox_warnings,
+                )
+
+                records = query_toolbox(
+                    smiles_by_name,
+                    client=ToolboxClient(
+                        host=bridge.toolbox_host,
+                        port=bridge.toolbox_port,
+                        routes=bridge.toolbox_routes,
+                        fixture_dir=bridge.toolbox_fixture_dir,
+                    ),
+                    route=bridge.toolbox_route,
+                )
+                if records:
+                    tables["qsar_toolbox_records"] = toolbox_frame(records)
+                    run_warnings.extend(toolbox_warnings(records))
+
     # --- surface film and conditioning -------------------------------------------
     # This is the one stage that applies to the polymer as supplied rather than to a repeat
     # unit, because film formation is a bulk colloidal property of the chain-length
